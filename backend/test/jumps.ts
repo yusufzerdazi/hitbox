@@ -16,7 +16,7 @@ class StubGameMode extends GameMode {
 let failures = 0;
 Object.keys(Levels).forEach(name => {
     let longest = 0, furthest = 0;
-    for(let wait = 0; wait <= 120; wait += 4) for(const drop of [false, true]){
+    for(let wait = 0; wait <= 240; wait += 4) for(const [drop, boost] of [[false, false], [false, true], [true, false]]){
         const level = (Levels as any)[name]() as Level;
         const land = Array.from(level.platforms).filter(p => p.type !== "border");
         const right = Math.max(...land.map(p => p.rightX()));
@@ -33,7 +33,7 @@ Object.keys(Levels).forEach(name => {
             player.space = ++since > wait;
             if(player.space && player.boostCooldown <= 40) since = 0;
             player.down = drop && ticks % 200 === 199;
-            if(ticks % 90 === 0) player.boostRight = true;
+            if(boost && ticks % 90 === 0) player.boostRight = true;
             physics.calculate([player], level, mode);
             ticks++;
         }

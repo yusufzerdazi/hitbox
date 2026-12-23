@@ -24,6 +24,7 @@ export const Halo = icon(
 );
 export const Bomb = icon(<path fillRule="evenodd" d="M16 1h6v3h-3v3h-2v2h2v2h1v7h-2v3h-3v2H7v-2H4v-3H2v-7h2V8h3V6h6v1h1V4h2zM7 11v4h2v-4z" />);
 export const Clock = icon(<path fillRule="evenodd" d="M8 1h8v3h3v2h2v12h-2v2h-2v2H7v-2H5v-2H3V6h2V4h3zm2.500 6v7H17v-3h-3.500V7z" />);
+export const Flag = icon(<path fillRule="evenodd" d="M3 1h3v2h15v12H6v8H3zm3 5v3h4V6zm8 0v3h4V6zm-4 3v3h4V9z" />);
 export const Trophy = icon(<path d="M6 2h12v2h4v6h-2v2h-3v2h-3v4h4v4H6v-4h4v-4H7v-2H4v-2H2V4h4zm-2 4v3h2V6zm14 0v3h2V6z" />);
 export const Pad = icon(<path fillRule="evenodd" d="M2 6h20v13h-6v-3H8v3H2zm5 2v2H5v2h2v2h2v-2h2v-2H9V8zm8 0v3h3V8z" />);
 export const Camera = icon(<path fillRule="evenodd" d="M8 3h8v3h6v15H2V6h6zm4 6a4 4 0 100 8 4 4 0 000-8z" />);

@@ -48,7 +48,7 @@ const gaps = (names: string[]) => {
     check(seen.every((s, i) => !i || s.choices === 1 || s.map !== maps[i - 1]), "never the same map twice running, where there's a choice");
     const m = gaps(modes);
     const longest = m[m.length - 1], usual = m[Math.floor(m.length * 0.95)];
-    check(usual <= 18, `a mode is back within ${usual} rounds 95 times in 100, and ${longest} at the most`);
+    check(usual <= 1.8 * count.size, `a mode is back within ${usual} rounds 95 times in 100, and ${longest} at the most`);
     check(new Set(m.slice(0, Math.floor(m.length * 0.9))).size > 5, "still unpredictable: the wait varies");
     const wide = seen.filter(s => s.choices > 5).map(s => s.map), w = gaps(wide);
     say(`       a map comes back after ${w[Math.floor(w.length / 2)]} rounds with a choice of maps, typically; soonest ${w[0]}`);

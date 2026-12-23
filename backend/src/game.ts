@@ -19,6 +19,7 @@ import Spleef from "./game/spleef";
 import TimeBomb from "./game/timeBomb";
 import KingOfTheHill from "./game/kingOfTheHill";
 import RisingTide from "./game/risingTide";
+import Race from "./game/race";
 import Cycle from "./game/cycle";
 import Recent from "./game/recent";
 
@@ -50,7 +51,7 @@ class Game {
         this.recentModes = new Recent();
         this.recentMaps = new Recent();
         this.gameModes = [
-            CaptureTheFlag, CollectTheBoxes, DeathWall, BattleRoyale, Tag, TimeBomb, Football, KingOfTheHill, Spleef, RisingTide
+            CaptureTheFlag, CollectTheBoxes, DeathWall, BattleRoyale, Tag, TimeBomb, Football, KingOfTheHill, Spleef, RisingTide, Race
         ];
     }
 
@@ -126,7 +127,7 @@ class Game {
         roomRef.state.runningPlayers = PlayerTypes.movingPlayers(Array.from(roomRef.state.players.values())).reduce((acc, cur) => {
             return acc + +(cur.type != "ball" && cur.onSurface && !cur.sliding && cur.xVelocity != 0)
         }, 0);
-        var messages = this.physics.calculate(Array.from(roomRef.state.players.values()), roomRef.state.level, this.gameMode);
+        var messages = this.physics.calculate(Array.from(roomRef.state.players.values()).filter(p => p.type != "breaker"), roomRef.state.level, this.gameMode);
         messages.forEach(m => roomRef.broadcast(m[0], m[1]));
         var players = Array.from(roomRef.state.players.values());
         players.filter(p => p.ai).forEach(p => p.move(players.filter(pl => pl.clientId != p.clientId), roomRef.state.serverTime, roomRef.state.level));

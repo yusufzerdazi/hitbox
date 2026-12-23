@@ -26,25 +26,27 @@ export class Body {
     ground: boolean;
     slope: number = 0;              // gradient underfoot
     tired: number;                  // stamina used up, as boostCooldown
-    jumped: boolean;                // had their jump in the air
     ducked: boolean = false;
     sliding: boolean = false;
     slid: boolean = false;
     landed: Shape = null;           // what they're standing on
+    stage: number;                  // gates they've been through, in a race
     impact: number = 0;             // how fast they came down on it
 
-    constructor(p: Player, jumped: boolean = false){
+    constructor(p: Player){
         this.x = p.x; this.y = p.y;
         this.vx = p.xVelocity || 0; this.vy = p.yVelocity || 0;
         this.w = p.width; this.h = p.height;
         this.ground = p.onSurface;
         this.tired = p.boostCooldown;
-        this.jumped = jumped;
         this.ducked = p.ducked;
+        this.stage = p.lives || 0;
         this.sliding = this.slid = p.sliding;
     }
 
     get middle(){ return this.x + this.w / 2; }
+    // Whether there's the stamina for a boost, a pound or a jump in the air.
+    get fresh(){ return this.tired + Constants.BOOSTCOST <= 100; }
     get speed(){ return Math.hypot(this.vx, this.vy); }
 }
 
@@ -58,9 +60,12 @@ export default class Terrain {
     constructor(level: Level){
         this.gravity = Constants.VERTICALACCELERATION * (level.gravity || 1);
         this.grip = level.grip;
-        this.rest = level.inAirBoostCooldown || 1;
+        this.rest = level.airRecovery;
         level.platforms.forEach(p => this.add(p));
     }
+
+    // How many times longer than usual everything spends in the air.
+    get slowness(){ return Constants.VERTICALACCELERATION / this.gravity; }
 
     add(p: Shape){
         if(p instanceof Slope){
@@ -90,8 +95,8 @@ export default class Terrain {
     }
 
     // Where someone is now, ready to be moved on.
-    body(p: Player, jumped: boolean = false, slid: boolean = false): Body {
-        const b = new Body(p, jumped);
+    body(p: Player, slid: boolean = false): Body {
+        const b = new Body(p);
         b.slid = b.slid || slid;
         if(b.ground && p.type !== "ball"){
             let nearest = 4;
@@ -113,8 +118,7 @@ export default class Terrain {
     step(b: Body, buttons: Buttons, { boxes, ramps }: Nearby){
         const { ACCELERATION, TERMINAL, JUMPSPEED, BOOSTSPEED, BOOSTCOST } = Constants;
         const { steer, down } = buttons;
-        const fresh = b.tired + BOOSTCOST <= 100;
-        if(buttons.boost && fresh){
+        if(buttons.boost && b.fresh){
             b.vx = buttons.boost > 0 ? Math.max(b.vx, BOOSTSPEED) : Math.min(b.vx, -BOOSTSPEED);
             b.tired += BOOSTCOST;
         }
@@ -126,11 +130,11 @@ export default class Terrain {
         } else if(grounded || !down) b.slid = false;
         b.ducked = grounded && !b.sliding;
         if(b.ducked) b.tired = Math.max(b.tired, 50);
-        if(down && !b.ground && !b.slid && b.tired + BOOSTCOST <= 100){
+        if(down && !b.ground && !b.slid && b.fresh){
             b.vy = BOOSTSPEED;
             b.tired += BOOSTCOST;
         }
-        b.tired = Math.max(0, b.tired - (b.ground ? 1 : this.rest));
+        b.tired = Math.max(0, b.tired - (b.ground ? Constants.RECOVERY : this.rest));
 
         const grip = b.ground ? this.grip : 1;
         if(b.sliding){
@@ -144,11 +148,10 @@ export default class Terrain {
         if(!steer && !b.sliding) b.vx = Math.sign(b.vx) * Math.max(0, Math.abs(b.vx) - ACCELERATION * grip * grip);
 
         let leaps = false;
-        if(b.ground) b.jumped = false;
         if(buttons.jump){
             if(b.ground) leaps = true;
-            else if(!b.jumped && b.tired + BOOSTCOST <= 100){
-                leaps = b.jumped = true;
+            else if(b.fresh){
+                leaps = true;
                 b.tired += BOOSTCOST;
             }
         }

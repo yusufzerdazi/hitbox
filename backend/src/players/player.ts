@@ -1,6 +1,7 @@
 import { Schema, type, MapSchema } from "@colyseus/schema";
 import Constants from '../constants';
 import Level, { NOT_LAND } from "../level/level";
+import Square from "../level/square";
 import Utils from '../utils';
 
 class Player extends Schema {
@@ -96,16 +97,16 @@ class Player extends Schema {
         this.team = keepTeam ? this.team : null;
     }
 
-    respawn(players: Player[] = null, level: Level = null, keepTeam: boolean = false){
+    respawn(players: Player[] = null, level: Level = null, keepTeam: boolean = false, area: Square = null){
         var newPosition;
         var anyCollision = true
         var onLand = false;
-        var spawnArea = level.platforms.filter(p => p.colour && p.colour == this.team)[0] || level.spawnArea;
+        var spawnArea = area || level.platforms.filter(p => p.colour && p.colour == this.team)[0] || level.spawnArea;
         while(anyCollision || !onLand){
             anyCollision = false;
 
             newPosition = {
-                x: spawnArea.leftX() + Utils.getRandomInt(spawnArea.width),
+                x: spawnArea.leftX() + Utils.getRandomInt(spawnArea.width - Constants.PLAYERWIDTH),
                 y: spawnArea.topY() + Constants.PLAYERHEIGHT + Utils.getRandomInt(spawnArea.height)
             };
 

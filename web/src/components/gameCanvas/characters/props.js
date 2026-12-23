@@ -3,6 +3,7 @@ import { BALL_SIZE, PALETTE, TEAM_COLOURS } from '../constants';
 import { outlineMaterial } from './materials';
 import { canvasTexture, makeCanvas } from './faces';
 import { quad } from './label';
+import Pointer from '../pointer';
 
 const { clamp, lerp } = THREE.MathUtils;
 
@@ -458,4 +459,91 @@ class Ball {
     }
 }
 
-export { Bomb, Ball, Flag, Halo, Orb };
+// ---- Breakout: the ball, and the bat that keeps it up ----
+
+const TRAIL = 7;
+const BAT = { width: 250, height: 40, depth: 110, proud: 26 };
+
+class Breaker {
+    constructor(shop){
+        this.parent = shop.group;
+        this.sphere = new THREE.SphereBufferGeometry(0.5, 32, 22);
+        this.shell = new THREE.MeshPhongMaterial({ color: 0xf4f6ff, emissive: 0x3a4468, specular: 0xffffff, shininess: 90 });
+        this.edge = outlineMaterial(shop.outline);
+        this.ball = new THREE.Mesh(this.sphere, this.shell);
+        this.ball.castShadow = true;
+        this.hull = new THREE.Mesh(this.sphere, this.edge);
+        this.glowMap = glowTexture();
+        this.glow = new THREE.Mesh(quad, light(this.glowMap, 0x9fe8ff, 0.75));
+        this.ghosts = Array.from({ length: TRAIL }, (_, i) => new THREE.Mesh(quad, light(this.glowMap, 0x9fe8ff, 0.42 * (1 - i / TRAIL))));
+        this.past = [];
+        // Rounded ends in another colour, like the original.
+        this.grip = new THREE.MeshPhongMaterial({ color: 0xe8453c, emissive: 0x4a100c, specular: 0x999999, shininess: 60 });
+        this.metal = new THREE.MeshPhongMaterial({ color: 0xd5dbe8, specular: 0xffffff, shininess: 80 });
+        this.middle = new THREE.CylinderBufferGeometry(1, 1, 1, 20).rotateZ(Math.PI / 2);
+        this.bat = new THREE.Group();
+        const bar = new THREE.Mesh(this.middle, this.metal);
+        bar.scale.set(BAT.width - 90, BAT.height / 2, BAT.depth / 2);
+        this.bat.add(bar);
+        [-1, 1].forEach(side => {
+            const sleeve = new THREE.Mesh(this.middle, this.grip), end = new THREE.Mesh(this.sphere, this.grip);
+            sleeve.scale.set(34, BAT.height / 2 + 2, BAT.depth / 2 + 2);
+            sleeve.position.x = side * (BAT.width / 2 - 45);
+            end.scale.set(56, BAT.height + 4, BAT.depth + 4);
+            end.position.x = side * (BAT.width / 2 - 28);
+            this.bat.add(sleeve, end);
+        });
+        this.bat.children.forEach(m => { m.castShadow = true; });
+        this.parent.add(this.glow, ...this.ghosts, this.ball, this.hull, this.bat);
+        this.dip = 0;
+        this.pointer = new Pointer(this.parent);
+        this.pointer.arrow.material.color.set(0xffffff);
+        this.pointer.arrow.material.emissive.set(0x3f8fb0);
+    }
+
+    update(frame, player, x, y){
+        const { dt, time, waterY } = frame;
+        const size = player.width || 90, vy = player.yVelocity || 0;
+        const cx = x + size / 2, cy = -y + size / 2;
+        this.ball.position.set(cx, cy, 0);
+        this.hull.position.copy(this.ball.position);
+        this.ball.scale.setScalar(size);
+        this.hull.scale.setScalar(size);
+        this.glow.position.set(cx, cy, -40);
+        this.glow.scale.setScalar(size * (2.1 + 0.1 * Math.sin(time * 9)));
+
+        // It usually comes from below, out of sight.
+        this.pointer.update(frame, cx, -cy, size, size);
+
+        // Where it's been, a set distance apart however fast the screen draws.
+        const last = this.past[0];
+        if(!last || Math.hypot(last.x - cx, last.y - cy) > 24){
+            this.past.unshift({ x: cx, y: cy });
+            this.past.length = Math.min(this.past.length, TRAIL + 1);
+        }
+        this.ghosts.forEach((ghost, i) => {
+            const at = this.past[i + 1];
+            ghost.visible = !!at;
+            if(!at) return;
+            ghost.position.set(at.x, at.y, -42 - i);
+            ghost.scale.setScalar(size * (1.5 - i / TRAIL));
+        });
+
+        // Keeps up with the ball, more closely the nearer it is to coming down.
+        if(this.batX === undefined) this.batX = cx;
+        const away = Math.max(0, waterY - y);
+        this.batX += (cx - this.batX) * (1 - Math.exp(-dt * lerp(26, 2.5, clamp(away / 900, 0, 1))));
+        if(this.vy > 4 && vy < 0 && away < 160) this.dip = 1;
+        this.vy = vy;
+        this.dip *= Math.exp(-dt * 8);
+        this.bat.position.set(this.batX, -waterY + BAT.proud - BAT.height / 2 - this.dip * 16 + Math.sin(time * 2) * 2, 0);
+    }
+
+    dispose(){
+        this.parent.remove(this.glow, ...this.ghosts, this.ball, this.hull, this.bat);
+        this.pointer.dispose();
+        [this.sphere, this.middle, this.shell, this.edge, this.grip, this.metal, this.glowMap, this.glow.material, ...this.ghosts.map(g => g.material)].forEach(m => m.dispose());
+    }
+}
+
+export { Bomb, Ball, Breaker, Flag, Halo, Orb };

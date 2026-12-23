@@ -1,5 +1,4 @@
 import Player from '../player';
-import Constants from '../../constants';
 import Ai from './ai';
 import { Body } from './terrain';
 
@@ -17,7 +16,7 @@ class FighterAi extends Ai {
 
     protected rest(b: Body){
         const far = super.rest(b);
-        return b.tired + Constants.BOOSTCOST > 100 ? Math.abs(far - STANDOFF) + 10 : far;
+        return !b.fresh ? Math.abs(far - STANDOFF) + 10 : far;
     }
 
     protected touch(other: Player, me: Body, them: Body){

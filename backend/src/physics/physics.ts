@@ -82,8 +82,6 @@ class Physics {
     private slid = new Set<string>();
     // Players on their way down from a pound.
     private pounding = new Set<string>();
-    // Players who have used the one jump they get in mid-air.
-    private airJumped = new Set<string>();
     // Tracks which platform body IDs each player was already touching last frame.
     // Used to fire wall-bounce only on the transition (not while held against the wall).
     private prevContacts = new Map<string, Set<number>>();
@@ -126,7 +124,7 @@ class Physics {
             const body = this.ensureBody(key, player);
             this.applyDuckedAndBoost(player, key, level, messages);
             this.applyHorizontalAcceleration(player, level);
-            const jumped = this.applyJump(player, key);
+            const jumped = this.applyJump(player);
             this.applyDriftDecay(player, level);
             if (player.sliding) this.applySlide(player, this.footing.get(key) || 0, level, messages);
 
@@ -392,8 +390,8 @@ class Physics {
             ]);
         }
 
-        const inAirBoostCooldown = !player.onSurface ? level.inAirBoostCooldown || 1 : 1;
-        player.boostCooldown = Math.max(player.boostCooldown - inAirBoostCooldown, 0);
+        const recovery = player.onSurface ? Constants.RECOVERY : level.airRecovery;
+        player.boostCooldown = Math.max(player.boostCooldown - recovery, 0);
         player.boostRight = false;
         player.boostLeft = false;
         player.boostDown = false;
@@ -429,11 +427,9 @@ class Physics {
         }
     }
 
-    // One jump from the ground and one more in the air, however much stamina comes
-    // back on the way: otherwise you could stay up for good.
-    private applyJump(player: Player, key: string): boolean {
+    // Free from the ground; in the air, as often as there's the stamina for it.
+    private applyJump(player: Player): boolean {
         let jumped = false;
-        if (player.onSurface) this.airJumped.delete(key);
         if (player.space && player.onSurface && player.alive) {
             player.yVelocity = -Constants.JUMPSPEED;
             player.space = false;
@@ -443,13 +439,11 @@ class Physics {
             player.space &&
             !jumped &&
             !player.onSurface &&
-            !this.airJumped.has(key) &&
             player.boostCooldown + Constants.BOOSTCOST <= 100 &&
             player.alive
         ) {
             player.yVelocity = -Constants.JUMPSPEED;
             player.boostCooldown += Constants.BOOSTCOST;
-            this.airJumped.add(key);
             jumped = true;
         }
         return jumped;
@@ -542,7 +536,6 @@ class Physics {
         this.ramp.delete(key);
         this.slid.delete(key);
         this.pounding.delete(key);
-        this.airJumped.delete(key);
     }
 
     // ---------- platforms -----------
@@ -561,7 +554,6 @@ class Physics {
         this.ramp.clear();
         this.slid.clear();
         this.pounding.clear();
-        this.airJumped.clear();
         this.levelRef = level;
     }
 
@@ -1101,8 +1093,6 @@ class Physics {
                                 otherPlayer.yVelocity,
                                 Constants.JUMPSPEED
                             );
-                            // Bouncing off someone's head is as good as landing.
-                            if (otherPlayer.yVelocity > 0) this.airJumped.delete(this.keyOf(otherPlayer));
                             player.newYVelocity =
                                 otherPlayer.yVelocity +
                                 Constants.SHUNTSPEED * Math.sign(otherPlayer.yVelocity);
@@ -1153,10 +1143,6 @@ class Physics {
                     });
             }
         });
-    }
-
-    private keyOf(player: Player) {
-        return player.clientId || player.sessionId || player.name;
     }
 
     private isDamaged(p1: Player, p2: Player) {

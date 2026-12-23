@@ -59,12 +59,13 @@ class GameMode {
     }
 
     setModeSpecificPlayers() {
-        Routes.learn(this.roomRef.state.level);
+        Routes.of(this.roomRef.state.level);
         this.roomRef.state.players.forEach((player, clientId) => {
             if(player.ai && !player.type){
                 var newAI = this.makeAi(player.colour, player.name);
                 newAI.score = player.score;
                 newAI.clientId = player.clientId;
+                newAI.team = player.team;
                 this.roomRef.state.players.set(clientId, newAI);
             }
         });
@@ -79,17 +80,11 @@ class GameMode {
     }
 
     allocateTeams(){
-        var team1Count = 0;
-        var team2Count = 0;
-        this.roomRef.state.players.forEach(p => {
-            var teamToChoose = team1Count < team2Count ? Constants.TEAM1 : Constants.TEAM2;
-            if(!p.team && !p.type) {
-                p.team = teamToChoose;
-            } 
-            if (!p.type){
-                team1Count += (p.team == Constants.TEAM1 ? 1 : 0);
-                team2Count += (p.team == Constants.TEAM2 ? 1 : 0);
-            }
+        var players = Array.from(this.roomRef.state.players.values()).filter(p => !p.type);
+        var size = (team: string) => players.filter(p => p.team == team).length;
+        // Count everyone who already has a team before filling the gaps.
+        players.filter(p => !p.team).forEach(p => {
+            p.team = size(Constants.TEAM1) < size(Constants.TEAM2) ? Constants.TEAM1 : Constants.TEAM2;
         });
     }
 

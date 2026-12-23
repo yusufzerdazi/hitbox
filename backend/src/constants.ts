@@ -23,6 +23,12 @@ export default Object.freeze({
     DUCKEDHEIGHT: 1/5,
     MAXPLAYERS: 10,
     BOOSTCOST: 60,
+    // Stamina that comes back per tick, on the ground and (in full gravity) in the air.
+    // Jumping again in mid-air is only limited by stamina, so AIRRECOVERY must stay well
+    // under BOOSTCOST * VERTICALACCELERATION / (2 * JUMPSPEED) = 0.6: at that, a jump pays
+    // for itself by the time it's back where it started, and nobody need ever come down.
+    RECOVERY: 1.5,
+    AIRRECOVERY: 0.3,
     MAXDISTANCE: 0,
     DEATHMETHODS: [" murdered ", " boxed ", " destroyed ", " hit ", " killed "],
     SUICIDEMETHODS: [" drowned", " killed themself", " died"],

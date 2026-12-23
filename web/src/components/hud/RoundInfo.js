@@ -1,11 +1,13 @@
 import React from 'react';
 import styles from './styles.module.css';
-import { Bomb, Box, Clock, Crown } from './icons';
+import { Bomb, Box, Clock, Crown, Flag } from './icons';
 import Num from './Num';
 
 const BOXES_TO_WIN = 5;
 // What a player's `lives` count towards, in the modes that are won on points.
 export const POINTS_TO_WIN = { 'Collect the Boxes': BOXES_TO_WIN, 'King of the Hill': 30 };
+
+const ordinal = n => n + (['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || 'th');
 
 export const ModeCard = React.memo(({ title, subtitle, round, large }) => {
     if (!title) return null;
@@ -19,7 +21,7 @@ export const ModeCard = React.memo(({ title, subtitle, round, large }) => {
 });
 
 // The one number that matters in the current mode.
-export const Objective = React.memo(({ title, scores, timeLeft, distance, record, boxes }) => {
+export const Objective = React.memo(({ title, scores, timeLeft, distance, record, race, boxes }) => {
     switch (title) {
         case 'Football':
             return (
@@ -43,6 +45,17 @@ export const Objective = React.memo(({ title, scores, timeLeft, distance, record
                 <div className={`hb-panel-ink ${styles.objective}`}>
                     <span className={styles.objectiveValue}><Num>{distance}</Num>m</span>
                     <span className={styles.objectiveNote}>Max: <Num>{record}</Num>m</span>
+                </div>
+            );
+        case 'Race':
+            if (!race) return null;
+            return (
+                <div className={`hb-panel-ink ${styles.objective}`}>
+                    <Flag className={styles.objectiveIcon} />
+                    <span className={styles.objectiveValue}>{ordinal(race.place)}</span>
+                    <span className={styles.objectiveNote}>
+                        {race.laps > 1 ? <>Lap <Num>{race.lap}</Num> of {race.laps}</> : <>Gate <Num>{Math.min(race.gate + 1, race.course)}</Num> of {race.course}</>}
+                    </span>
                 </div>
             );
         case 'King of the Hill':

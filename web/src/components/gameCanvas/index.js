@@ -177,8 +177,12 @@ class GameCanvas extends React.Component {
     followPlayer(players, dt) {
         if(this.props.cameraType !== FOLLOWING) return;
         let target = players.find(({ player }) => player.name === this.myName && !player.orb && player.alive);
-        if(!target && this.gameMode.title === "Death Wall"){
-            target = players.find(({ player }) => !player.orb && player.alive);
+        // Out of it, or waiting for the next round: watch somebody who's playing. Racers
+        // who fall are back in a moment.
+        const { title } = this.gameMode;
+        if(!target && (title === "Death Wall" || title === "Spleef" || (title === "Race" && !players.some(({ player }) => player.name === this.myName)))){
+            target = players.filter(({ player }) => !player.type && !player.orb && player.alive)
+                .reduce((best, one) => !best || (title === "Race" && one.player.lives > best.player.lives) ? one : best, null);
         }
         if(!target) return;
         const blend = 1 - Math.exp(-dt * 6.3);

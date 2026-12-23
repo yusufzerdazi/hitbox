@@ -27,6 +27,32 @@ const GO_TIME = 700;
 const UNITS_PER_METRE = 50;
 const MIN_NAME = 3;
 const MAX_NAME = 25;
+// Where someone is in a race: the most gates come first, then the nearest to the next.
+function raceStanding(state, name) {
+    const { level } = state, gates = (level && level.gates) || [];
+    if (!gates.length) return null;
+    const laps = level.laps || 1, course = gates.length * laps;
+    const progress = player => {
+        const passed = player.lives || 0, next = gates[passed % gates.length];
+        return passed * 1e6 - (passed >= course ? 0 : Math.hypot(next.x - player.x, next.y + next.height - player.y));
+    };
+    let me = null;
+    const racers = [];
+    state.players.forEach(player => {
+        if (player.type) return;
+        racers.push(player);
+        if (player.name === name) me = player;
+    });
+    const passed = me ? me.lives || 0 : 0, mine = me ? progress(me) : 0;
+    return {
+        course, laps, gates: gates.length,
+        place: 1 + racers.filter(player => player !== me && progress(player) > mine).length,
+        of: racers.length,
+        lap: Math.min(laps, Math.floor(passed / gates.length) + 1),
+        gate: Math.min(passed, course)
+    };
+}
+
 // Teams play in their team's colour. Keyed by the names the server uses.
 const TEAM_COLOURS = { red: '#ff4b4b', blue: '#4b6bff' };
 
@@ -60,6 +86,7 @@ class GameHUD extends React.Component {
             rows: [],
             distance: 0,
             record: 0,
+            race: null,
             gameMode: { title: null, subtitle: null },
             scores: { team1: 0, team2: 0 },
             events: [],
@@ -94,6 +121,8 @@ class GameHUD extends React.Component {
         const distance = isDeathWall && state.level ? Math.round((state.level.currentDistance || 0) / UNITS_PER_METRE) : 0;
         const record = isDeathWall ? Math.round((state.maxDistance || 0) / UNITS_PER_METRE) : 0;
 
+        const race = this.state.gameMode.title === 'Race' ? raceStanding(state, myName) : null;
+
         const rows = [];
         state.players.forEach((player, key) => {
             if (player.orb || player.type) return;
@@ -112,10 +141,11 @@ class GameHUD extends React.Component {
         rows.sort((a, b) => b.score - a.score || (a.name < b.name ? -1 : 1));
         const joined = rows.some(row => row.me);
 
-        const changed = distance !== this.state.distance || record !== this.state.record || joined !== this.state.joined;
+        const changed = distance !== this.state.distance || record !== this.state.record || joined !== this.state.joined ||
+            !(race === this.state.race || (race && shallowEqual(this.state.race, race)));
         const sameRows = rows.length === this.state.rows.length && rows.every((row, i) => shallowEqual(this.state.rows[i], row));
         if (changed || !sameRows) {
-            this.setState({ distance, record, joined, rows: sameRows ? this.state.rows : rows });
+            this.setState({ distance, record, race, joined, rows: sameRows ? this.state.rows : rows });
         }
     }
 
@@ -558,7 +588,7 @@ class GameHUD extends React.Component {
     }
 
     render() {
-        const { me, joined, rows, distance, record, gameMode, scores, events, countdown, timeLeft, winner, intro } = this.state;
+        const { me, joined, rows, distance, record, race, gameMode, scores, events, countdown, timeLeft, winner, intro } = this.state;
         const { user, isPlaying } = this.props;
         const { isMobile } = this;
 
@@ -578,7 +608,7 @@ class GameHUD extends React.Component {
             <div className={`${styles.hud} ${isMobile ? styles.mobile : ''}`}>
                 <div className={styles.left}>
                     <ModeCard title={gameMode.title} subtitle={gameMode.subtitle} round={gameMode.round} large={intro} />
-                    <Scoreboard rows={rows} goal={POINTS_TO_WIN[gameMode.title]} bomb={gameMode.title === 'Time Bomb'} faded={intro} />
+                    <Scoreboard rows={rows} goal={race ? race.course : POINTS_TO_WIN[gameMode.title]} bomb={gameMode.title === 'Time Bomb'} faded={intro} />
                 </div>
 
                 <div className={styles.top}>
@@ -588,6 +618,7 @@ class GameHUD extends React.Component {
                         timeLeft={timeLeft}
                         distance={distance}
                         record={record}
+                        race={isPlaying && joined ? race : null}
                         boxes={isPlaying && joined && me ? me.lives : null}
                     />
                     <Winner winner={winner} />

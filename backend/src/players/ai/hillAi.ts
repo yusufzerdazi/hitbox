@@ -1,5 +1,4 @@
 import Player from '../player';
-import Constants from '../../constants';
 import Ai from './ai';
 import { Body } from './terrain';
 
@@ -24,7 +23,7 @@ class HillAi extends Ai {
         // Waiting there does nothing while it's someone else's: line up another run at them.
         if(this.king && this.king !== this){
             const far = Math.abs(b.middle - this.king.x - this.king.width / 2);
-            return b.tired + Constants.BOOSTCOST > 100 ? 15 - Math.min(10, far / 30) : far / 27;
+            return !b.fresh ? 15 - Math.min(10, far / 30) : far / 27;
         }
         return b.tired * 0.1;
     }

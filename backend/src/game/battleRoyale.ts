@@ -41,16 +41,21 @@ class BattleRoyale extends GameMode {
         this.roomRef.state.level.waterY -= Math.min(4, 0.9 + elapsed / 40000);
     }
 
+    people(){
+        return Array.from(this.roomRef.state.players.values()).filter(p => !p.type);
+    }
+
     // Everyone still in with a chance.
     survivors(){
-        return Array.from(this.roomRef.state.players.values()).filter(c => c.alive);
+        return this.people().filter(c => c.alive);
     }
 
     endCondition() {
         var alivePlayers = this.survivors();
         var alive = alivePlayers.length;
-        if(alive > 1 || this.roomRef.state.players.size < 2){
-            if(!(this.roomRef.state.players.size == 1 && alive == 0)){
+        var people = this.people().length;
+        if(alive > 1 || people < 2){
+            if(!(people == 1 && alive == 0)){
                 return new EndStatus(false);
             }
         }

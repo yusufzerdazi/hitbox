@@ -12,7 +12,6 @@ export const NOT_LAND = ["border", "trunk", "leaves", "backgroundleaves", "hillf
 class Level extends Schema {
     @type([Shape]) platforms: ArraySchema<Shape>;
     @type("string") name: string;
-    @type("number") inAirBoostCooldown: number;
     @type("number") scale: number;
     @type(Square) spawnArea: Square;
     @type("number") gravity: number;
@@ -22,10 +21,12 @@ class Level extends Schema {
     @type("string") theme: string;          // "volcano" or "snow", otherwise fields (or the moon)
     @type("number") waterY: number;         // what players drown in; some modes raise it
     @type(Square) zone: Square;             // the part of the map to hold in King of the Hill
+    @type([Square]) gates: ArraySchema<Square>;     // what a race goes through, in order, on every lap
+    @type("number") laps: number;
     grip: number;                           // below 1, the ground is slippery
 
-    constructor(name: string, platforms: ArraySchema<Shape>, spawnArea: Square, inAirBoostCooldown: number, scale: number, gravity: number = 1,
-            { theme = null, grip = 1 }: { theme?: string, grip?: number } = {}){
+    constructor(name: string, platforms: ArraySchema<Shape>, spawnArea: Square, scale: number, gravity: number = 1,
+            { theme = null, grip = 1, gates = [], laps = 1 }: { theme?: string, grip?: number, gates?: Square[], laps?: number } = {}){
         super();
         this.name = name;
         this.platforms = new ArraySchema<Shape>(
@@ -36,15 +37,38 @@ class Level extends Schema {
                 )
             )
         );
-        this.inAirBoostCooldown = inAirBoostCooldown;
         this.scale = scale;
         this.spawnArea = spawnArea;
         this.gravity = gravity;
         this.theme = theme;
         this.grip = grip;
+        this.gates = new ArraySchema<Square>(...gates);
+        this.laps = laps;
         this.waterY = Constants.HEIGHT;
         this.currentDistance = 0;
         this.maxDistance = 0;
+    }
+
+    // Stamina that comes back per tick in the air. Jumps last longer in low gravity, so
+    // it has to come back more slowly there for each one to cost as much height.
+    get airRecovery(){
+        return Constants.AIRRECOVERY * this.gravity;
+    }
+
+    // How many gates there are to go through, counting every lap.
+    get course(){
+        return this.gates.length * this.laps;
+    }
+
+    gate(number: number): Square {
+        return this.gates[number % this.gates.length];
+    }
+
+    // Whether someone who's been through so many gates is in the next one.
+    through(b: { x: number, y: number }, number: number): boolean {
+        if(number >= this.course) return false;
+        const next = this.gate(number);
+        return b.x + Constants.PLAYERWIDTH >= next.leftX() && b.x <= next.rightX() && b.y > next.topY() && b.y - Constants.PLAYERHEIGHT < next.bottomY();
     }
 
     // Tops of everything that can be stood on at x, however high.

@@ -10,9 +10,11 @@ import { groupTouching } from './world/outline';
 import Crumble, { buildCracks } from './world/crumble';
 import DeathWall from './world/deathWall';
 import Zone from './world/zone';
+import Gates from './world/gates';
+import { buildBricks } from './world/bricks';
 import { themeOf } from './constants';
 
-const SCENERY = ["border", "house", "roof", "trunk", "leaves", "backgroundleaves", "goal"];
+const SCENERY = ["border", "house", "roof", "trunk", "leaves", "backgroundleaves", "goal", "brick"];
 const CHECKS_PER_FRAME = 24;    // platforms compared with what was built
 const SHAKE_TIME = 0.35;
 
@@ -32,6 +34,7 @@ class World {
         this.crumble = new Crumble(this.group, this.materials.instanced);
         this.deathWall = new DeathWall(this.group);
         this.zone = new Zone(this.group);
+        this.gates = new Gates(this.group);
         this.level = null;
         this.built = [];        // what each platform looked like when built
         this.solids = [];       // walls, so grass stops cleanly against them
@@ -60,6 +63,7 @@ class World {
         }
         this.crumble.update(dt);
         this.zone.update(frame);
+        this.gates.update(frame);
     }
 
     isStale(level){
@@ -88,6 +92,9 @@ class World {
         const borders = added.filter(p => p.type === "border").map(toShape);
         this.solids.push(...borders);
         groupTouching(borders).forEach(shapes => this.addWall(shapes, theme));
+
+        const bricks = added.filter(p => p.type === "brick");
+        if(bricks.length) this.addPiece(buildBricks(bricks, this.group, this.materials.instanced));
 
         const houses = collect(added, p => p.type === "house" && !fitsIn(p), p => p.type === "house" || p.type === "roof");
         function fitsIn(p){
@@ -272,6 +279,7 @@ class World {
         this.crumble.dispose();
         this.deathWall.dispose();
         this.zone.dispose();
+        this.gates.dispose();
         this.materials.dispose();
         this.scene.remove(this.group);
     }

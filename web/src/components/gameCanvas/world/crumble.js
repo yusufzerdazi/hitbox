@@ -8,15 +8,15 @@ const GRAVITY = 2500;           // outruns falling players, so rubble never hide
 const LIFE = 1.3;
 
 // Lumps of falling platform. One fixed pool per colour, reused in a ring.
-class Lumps {
-    constructor(parent, material, colour){
+export class Lumps {
+    constructor(parent, material, colour, count = POOL){
         const builder = new Builder();
         builder.box(0, 0, 0, 1, 1, 1, new THREE.Color(colour), 0.14);
-        this.mesh = new THREE.InstancedMesh(builder.build(), material, POOL);
+        this.mesh = new THREE.InstancedMesh(builder.build(), material, count);
         this.mesh.castShadow = true;
         this.mesh.frustumCulled = false;
         this.mesh.visible = false;
-        this.lumps = Array.from({ length: POOL }, () => ({ life: 0, span: LIFE, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, w: 1, h: 1, d: 1, spin: 0, angle: 0 }));
+        this.lumps = Array.from({ length: count }, () => ({ life: 0, span: LIFE, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, w: 1, h: 1, d: 1, spin: 0, angle: 0 }));
         this.next = 0;
         this.dummy = new THREE.Object3D();
         parent.add(this.mesh);
@@ -24,7 +24,7 @@ class Lumps {
 
     drop(x, y, z, w, h, d, vx, vy, vz, delay = 0, span = LIFE){
         const lump = this.lumps[this.next];
-        this.next = (this.next + 1) % POOL;
+        this.next = (this.next + 1) % this.lumps.length;
         Object.assign(lump, { life: span + delay, span, x, y, z, w, h, d, vx, vy, vz, angle: 0, spin: vx * 0.012 });
         this.mesh.visible = true;
     }
@@ -32,7 +32,7 @@ class Lumps {
     update(dt){
         if(!this.mesh.visible) return;
         let alive = 0;
-        for(let i = 0; i < POOL; i++){
+        for(let i = 0; i < this.lumps.length; i++){
             const lump = this.lumps[i];
             if(lump.life > 0){
                 lump.life -= dt;

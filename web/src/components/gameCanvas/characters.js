@@ -8,10 +8,10 @@ import Instances from './characters/instances';
 import Rig from './characters/rig';
 import { quad } from './characters/label';
 import Pointer from './pointer';
-import { Ball, Bomb, Flag, Halo, Orb } from './characters/props';
+import { Ball, Breaker, Bomb, Flag, Halo, Orb } from './characters/props';
 
 const MAX_PLAYERS = 100;
-const PROPS = { flag: Flag, orb: Orb, ball: Ball };
+const PROPS = { flag: Flag, orb: Orb, ball: Ball, breaker: Breaker };
 
 const matrix = new THREE.Matrix4();
 const tilted = new THREE.Matrix4();

@@ -6,12 +6,13 @@ import Terrain, { Body, Buttons, Nearby } from './terrain';
 // Which pieces of ground can be reached from which, worked out by trying the jumps.
 
 const RUN = 27;                     // pixels a tick, allowing for getting going
+const LONGEST_LEG = 5000;
 const LONGEST = 170;                // ticks to give a jump
 const HALF = Constants.PLAYERWIDTH / 2;
 const TALL = Constants.PLAYERHEIGHT;
 
 interface Piece { x0: number; x1: number; y0: number; y1: number; shape: Shape; }
-interface Jump { from: number; to: Ground; at: number; ticks: number; }
+export interface Jump { from: number; to: Ground; at: number; ticks: number; }
 
 // A stretch that can be walked from end to end.
 export class Ground {
@@ -49,16 +50,23 @@ export class Way {
         for(const j of ground.jumps) best = Math.min(best, Math.abs(x - j.from) / RUN + this.left.get(j));
         return best;
     }
+
+    // The most promising jumps from here.
+    next(ground: Ground, x: number, count: number): Jump[] {
+        const cost = (j: Jump) => Math.abs(x - j.from) / RUN + this.left.get(j);
+        return ground.jumps.filter(j => cost(j) < Infinity).sort((a, b) => cost(a) - cost(b)).slice(0, count);
+    }
 }
 
 // Ways of leaving the ground. `out` steers one way for a bit and then the other, to
 // get round an edge; `wait` goes straight up first.
-const LEAPS: { air: number, wait?: number, out?: number }[] = [];
+const LEAPS: { air: number, wait?: number, out?: number, stop?: number }[] = [];
 [Infinity, -4, 9].forEach(air => LEAPS.push({ air }, { air, wait: 24 }, { air, out: 14 }, { air, out: 28 }));
 
 export default class Routes {
     terrain: Terrain;
     grounds: Ground[] = [];
+    top: number;                    // the highest there is to stand on
 
     // Levels are built the same way every time, so each only has to be worked out once.
     private static known = new Map<string, { from: number, to: number, at: number, ticks: number }[][]>();
@@ -75,9 +83,31 @@ export default class Routes {
         }
     }
 
-    // Work a level out ahead of time, so that it doesn't hold up the start.
-    static learn(level: Level){
-        new Routes(level, new Terrain(level));
+    private static levels = new WeakMap<Level, Routes>();
+
+    // Everyone on a level shares what's known about it.
+    static of(level: Level): Routes {
+        if(!Routes.levels.has(level)) Routes.levels.set(level, new Routes(level, new Terrain(level)));
+        return Routes.levels.get(level);
+    }
+
+    private raced: { ways: Way[], legs: number[] };
+
+    // The way to each gate of a race, and how long it takes from the one before.
+    course({ gates, waterY }: Level){
+        if(!this.raced){
+            const at = Array.from(gates).map(g => {
+                const x = g.x + g.width / 2;
+                return { x, ground: this.below(x, g.bottomY() - 20) };
+            });
+            const ways = at.map(({ x, ground }) => this.to(ground, x, waterY));
+            const legs = ways.map((way, i) => {
+                const from = at[(i || at.length) - 1];
+                return Math.min(LONGEST_LEG, way.from(from.ground, from.x));
+            });
+            this.raced = { ways, legs };
+        }
+        return this.raced;
     }
 
     private findGround(){
@@ -107,6 +137,7 @@ export default class Routes {
             this.grounds.push(new Ground(chain));
         }
         this.grounds.forEach((g, i) => g.number = i);
+        this.top = Math.min(...this.grounds.map(g => g.top));
     }
 
     private findJumps(ground: Ground){
@@ -119,10 +150,12 @@ export default class Routes {
             const room = way > 0 ? from - ground.x0 : ground.x1 - from;
             const speed = way * Math.min(Constants.TERMINAL, Math.sqrt(6 * Math.max(0, room)));
             const tries = LEAPS.map(l => ({ ...l, leap: true }));
+            // Where jumps go on for longer, it takes letting go to land on something close.
+            if(this.terrain.slowness > 1) [28, 45, 70].forEach(stop => tries.push({ air: Infinity, stop, leap: true }));
             // Walking off the end.
             if(way > 0 ? from === ground.x1 : from === ground.x0) tries.push({ air: Infinity, leap: false }, { air: 9, leap: false }, { air: 9, out: 14, leap: false });
-            tries.forEach(({ air, wait = 0, out = Infinity, leap }) => {
-                const landing = this.fly(from, ground.height(from), wait ? 0 : speed, near, t => t < wait ? 0 : t < out ? way : -way, air, leap);
+            tries.forEach(({ air, wait = 0, out = Infinity, stop = Infinity, leap }) => {
+                const landing = this.fly(from, ground.height(from), wait ? 0 : speed, near, t => t < wait || t >= stop ? 0 : t < out ? way : -way, air, leap);
                 if(!landing || landing.ground === ground) return;
                 const key = landing.ground.number + (from < ground.middle ? " l" : " r");
                 const old = best.get(key), jump = { from, to: landing.ground, at: landing.x, ticks: landing.ticks + 3 };
@@ -134,14 +167,20 @@ export default class Routes {
 
     private fly(x: number, y: number, vx: number, near: Nearby, steer: (t: number) => number, air: number, leap: boolean){
         const b: Body = Object.assign(Object.create(Body.prototype), {
-            x: x - HALF, y, vx, vy: 0, w: Constants.PLAYERWIDTH, h: TALL, ground: leap, slope: 0, tired: 0, jumped: false,
-            ducked: false, sliding: false, slid: false, landed: null, impact: 0
+            x: x - HALF, y, vx, vy: 0, w: Constants.PLAYERWIDTH, h: TALL, ground: leap, slope: 0, tired: 0,
+            ducked: false, sliding: false, slid: false, landed: null, impact: 0, stage: 0
         });
         if(!leap) b.x += Math.sign(steer(0)) * (HALF * 2 + 1);
+        // Walking off isn't possible into a wall.
+        if(!leap && near.boxes.some(s => b.x + b.w > s.x0 && b.x < s.x1 && y > s.top + 2 && y - TALL < s.bottom)) return null;
+        const longest = LONGEST * this.terrain.slowness;
         const buttons: Buttons = { steer: 0, jump: leap, down: false, boost: 0 };
-        for(let t = 0; t < LONGEST; t++){
+        let jumped = false;
+        for(let t = 0; t < longest; t++){
             buttons.steer = steer(t);
-            buttons.jump = t === 0 ? leap : !b.jumped && b.vy > air;
+            // There may only be the stamina for one more on the way.
+            buttons.jump = t === 0 ? leap : !jumped && b.vy > air;
+            jumped = jumped || (t > 0 && buttons.jump);
             this.terrain.step(b, buttons, near);
             if(b.y > Constants.HEIGHT + TALL) return null;
             if(b.ground && t > 2){
@@ -180,7 +219,7 @@ export default class Routes {
         const way = new Way(ground, x, left);
         const jumps: Jump[] = [];
         this.grounds.forEach(g => g.jumps.forEach(j => { left.set(j, Infinity); jumps.push(j); }));
-        for(let changed = true, rounds = 0; changed && rounds < 40; rounds++){
+        for(let changed = true, rounds = 0; changed && rounds < 80; rounds++){
             changed = false;
             jumps.forEach(j => {
                 if(j.to.height(j.at) >= waterY) return;

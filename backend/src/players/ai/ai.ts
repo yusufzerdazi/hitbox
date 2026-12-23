@@ -7,6 +7,7 @@ import Routes, { Way } from './routes';
 const DEAD = 100000;
 const STRANDED = 1500;              // for ending up where there's no way on from
 const OVERBOARD = 3000;             // and for hanging over nothing at all
+const LEDGE = 60;                   // how far in from the edge to come down
 const SAFE = 200;                   // ticks of head start that's plenty
 const AHEAD = 45;                   // ticks to look ahead along the ground
 const FLIGHT = 130;                 // and through the air
@@ -20,8 +21,10 @@ interface Plan {
     jump?: boolean;
     air?: number;
     boost?: number;
+    late?: number;                  // tick to jump, rather than at once
     down?: boolean;
     stop?: number;                  // tick to let go of everything
+    to?: number;                    // somewhere to come down, instead of just one way
 }
 
 const PLANS: Plan[] = [];
@@ -33,6 +36,11 @@ const PLANS: Plan[] = [];
     ));
 });
 PLANS.push({ steer: 0 }, { steer: 0, down: true }, { steer: 0, jump: true }, { steer: 0, jump: true, air: -4 }, { steer: 0, air: 9 });
+
+// For when everything is going under: it's all about who jumps last.
+const LAST_PLANS: Plan[] = [];
+[-1, 0, 1].forEach(steer => [0, 6, 14, 26, 42].forEach(late => [2, 9, 15, 21].forEach(air => LAST_PLANS.push({ steer, late, air }))));
+const LAST_FLIGHT = 260;
 
 export interface Foe { player: Player; path: Body[]; safe: number; }
 
@@ -56,9 +64,9 @@ class Ai extends Player {
     private plan: Plan = { steer: 0 };
     private since: number = 0;      // ticks into the plan
     private next: number = 0;       // ticks until they think again
-    private airJumped: boolean = false;
     private slid: boolean = false;
     private grounded: boolean = false;
+    private last: boolean = false;  // the water is about to cover everything
     private known: Level;
     private pieces: number;
 
@@ -136,7 +144,6 @@ class Ai extends Player {
         if(!this.alive || this.health <= 0) return;
         this.others = players;
         this.study(level);
-        if(this.onSurface) this.airJumped = false;
         // Touching down is always worth a fresh look.
         if(this.onSurface && !this.grounded) this.next = 0;
         this.grounded = this.onSurface;
@@ -144,7 +151,7 @@ class Ai extends Player {
             this.next = Math.round(3 + (1 - this.skill) * 14 + Math.random() * 3);
             this.think();
         }
-        this.press(this.buttons(this.plan, this.since++, this.terrain.body(this, this.airJumped, this.slid)));
+        this.press(this.buttons(this.plan, this.since++, this.terrain.body(this, this.slid)));
         this.slid = this.down && (this.slid || this.sliding);
     }
 
@@ -154,13 +161,14 @@ class Ai extends Player {
         if(this.known !== level){
             this.known = level;
             this.pieces = level.platforms.length;
-            this.terrain = new Terrain(level);
-            this.routes = this.mapped ? new Routes(level, this.terrain) : null;
+            this.routes = this.mapped ? Routes.of(level) : null;
+            this.terrain = this.routes ? this.routes.terrain : new Terrain(level);
             this.goal = this.summit = null;
             this.lastWater = level.waterY;
             this.next = 0;
         }
-        for(; this.pieces < level.platforms.length; this.pieces++) this.terrain.add(level.platforms[this.pieces]);
+        // Death Wall makes more of its level as it goes.
+        if(!this.mapped) for(; this.pieces < level.platforms.length; this.pieces++) this.terrain.add(level.platforms[this.pieces]);
         this.waterRise = this.lastWater - level.waterY;
         this.lastWater = level.waterY;
     }
@@ -168,13 +176,14 @@ class Ai extends Player {
     private think(){
         this.summit = null;
         if(this.routes && this.waterRise > 0 && this.level.waterY - this.y < 700) this.summit = this.wayUp();
+        this.last = !!this.routes && this.waterRise > 0 && this.routes.top > this.level.waterY - 100;
         this.aim();
         const near = this.terrain.near(this.x - 4500, this.x + 4500);
         const foes = this.others.filter(p => p.alive && !p.attachedToPlayer).map(p => this.foresee(p, near));
-        const me = this.terrain.body(this, this.airJumped, this.slid);
+        const me = this.terrain.body(this, this.slid);
         let best = Infinity;
         let chosen = this.plan;
-        PLANS.forEach(plan => {
+        PLANS.concat(this.last ? LAST_PLANS : this.landings(me)).forEach(plan => {
             if(!this.possible(plan, me)) return;
             const worth = this.imagine(plan, copy(me), near, foes) + (1 - this.skill) * 24 * Math.random();
             if(worth < best){ best = worth; chosen = plan; }
@@ -183,22 +192,38 @@ class Ai extends Player {
         this.since = 0;
     }
 
+    // Which way they're going, for choosing where to jump to.
+    protected heading(): Way {
+        return this.summit || this.goal;
+    }
+
+    // Jumps to the best places there are to go next.
+    private landings(me: Body): Plan[] {
+        const way = this.routes && this.heading(), ground = way && this.routes.below(me.middle, me.y);
+        if(!ground) return [];
+        return way.next(ground, me.middle, 3).reduce((plans, { to: next, at }) => {
+            const to = Math.max(next.x0 + LEDGE, Math.min(at, next.x1 - LEDGE)), steer = 0;
+            return plans.concat({ steer, to }, { steer, to, jump: true }, { steer, to, jump: true, air: -4 }, { steer, to, jump: true, air: 9 }, { steer, to, air: 9 });
+        }, [] as Plan[]);
+    }
+
     private possible(plan: Plan, me: Body){
-        const fresh = me.tired + Constants.BOOSTCOST <= 100;
         if(plan.jump && !me.ground) return false;
-        if(plan.boost && !fresh) return false;
-        if(plan.down && !me.ground && !fresh) return false;
-        if(plan.air !== undefined && !me.ground && me.jumped) return false;
+        if(plan.boost && !me.fresh) return false;
+        if(plan.down && !me.ground && !me.fresh) return false;
         return true;
     }
 
     // Everyone else carries on the way they're going.
     private foresee(player: Player, near: Nearby): Foe {
-        const b = this.terrain.body(player, true), path: Body[] = [];
+        const b = this.terrain.body(player), path: Body[] = [];
         const buttons: Buttons = { steer: player.type ? 0 : Math.sign(player.xVelocity), jump: false, down: player.ducked, boost: 0 };
         const still = player.orb || player.type === "flag";
         for(let t = 0; t < AHEAD; t++){
-            if(!still) this.terrain.step(b, buttons, near);
+            if(player.type === "breaker"){
+                b.x += b.vx;
+                b.y += b.vy;
+            } else if(!still) this.terrain.step(b, buttons, near);
             path.push(copy(b));
         }
         return { player, path, safe: Math.max(player.invincibility, this.invincibility) / 20 };
@@ -209,8 +234,10 @@ class Ai extends Player {
         const started = b.ground;
         let left = !started, worn = 0;
         const drown = this.level.waterY + Constants.PLAYERHEIGHT;
-        for(let t = 0; t < FLIGHT; t++){
+        const flight = this.last ? LAST_FLIGHT : FLIGHT * this.terrain.slowness;
+        for(let t = 0; t < flight; t++){
             this.terrain.step(b, this.buttons(plan, t, b), near);
+            this.passing(b);
             if(b.y >= drown - this.waterRise * t) return DEAD - t * 100;
             if(this.doomed(b, t)) return DEAD - t * 100;
             if(t < AHEAD) for(let i = 0; i < foes.length; i++){
@@ -219,11 +246,13 @@ class Ai extends Player {
                 const worth = this.touch(player, b, path[t], t);
                 if(worth) return worn + (worth > 0 ? t * 1.5 - worth + this.risk(b) : -worth - t + this.end(b));
             }
+            if(this.last) continue;
             if(!b.ground) left = true;
             else if(left || t >= AHEAD) return worn + t + this.end(b);
             else worn += this.standing(b);
         }
-        return worn + FLIGHT + this.end(b);
+        if(this.last) return 0;
+        return worn + flight + this.end(b);
     }
 
     private end(b: Body): number {
@@ -240,7 +269,7 @@ class Ai extends Player {
         const brakes = 2 * Constants.ACCELERATION * this.terrain.grip;
         const stops = b.middle + b.vx * 3 + Math.sign(b.vx) * b.vx * b.vx / brakes;
         if(!this.nothingAt(b, stops)) return 0;
-        return b.tired + Constants.BOOSTCOST > 100 ? 600 : 60;
+        return b.fresh ? 60 : 600;
     }
 
     // Whether there's nothing to come down on at x.
@@ -257,13 +286,16 @@ class Ai extends Player {
         if(b.ground) return this.teetering(b);
         const onward = b.middle + b.vx * 25;
         if(!this.routes || !this.nothingAt(b, onward)) return 0;
-        return b.jumped || b.tired + Constants.BOOSTCOST > 100 ? 300 : 40;
+        return !b.fresh ? 300 : 40;
     }
 
     // What each tick spent on the ground costs.
     protected standing(b: Body): number {
         return 0;
     }
+
+    // Called for each tick they look ahead.
+    protected passing(b: Body){}
 
     // Anything else that kills.
     protected doomed(b: Body, t: number){
@@ -293,9 +325,15 @@ class Ai extends Player {
         const over = plan.stop !== undefined && t >= plan.stop;
         const waiting = plan.wait !== undefined && t < plan.wait;
         const turned = plan.turn !== undefined && t >= plan.turn;
+        let steer = plan.steer;
+        if(plan.to !== undefined){
+            // Slows down in time to stop there.
+            const off = plan.to - b.middle - b.vx * Math.abs(b.vx) / (2 * Constants.ACCELERATION);
+            steer = Math.abs(off) < 15 ? 0 : Math.sign(off);
+        }
         return {
-            steer: over || waiting ? 0 : turned ? -plan.steer : plan.steer,
-            jump: t === 0 && !!plan.jump || plan.air !== undefined && !b.ground && !b.jumped && t > 0 && b.vy > plan.air,
+            steer: over || waiting ? 0 : turned ? -steer : steer,
+            jump: t === 0 && !!plan.jump || t === plan.late && !!b.ground || plan.air !== undefined && !b.ground && b.fresh && t > 0 && b.vy > plan.air,
             down: !!plan.down,
             boost: t === 0 && plan.boost || 0
         };
@@ -308,7 +346,6 @@ class Ai extends Player {
         this.down = down;
         this.boostLeft = boost < 0;
         this.boostRight = boost > 0;
-        if(jump && !this.onSurface && this.boostCooldown + Constants.BOOSTCOST <= 100) this.airJumped = true;
     }
 }
 
