@@ -1,6 +1,6 @@
 import { Schema, type, MapSchema } from "@colyseus/schema";
 import Constants from '../constants';
-import Level from "../level/level";
+import Level, { NOT_LAND } from "../level/level";
 import Utils from '../utils';
 
 class Player extends Schema {
@@ -31,6 +31,7 @@ class Player extends Schema {
     @type("number") attachedPlayers: number;
     @type("boolean") ai: boolean;
     @type("boolean") ducked: boolean;
+    @type("boolean") sliding: boolean;
     @type("boolean") down: boolean;
     @type("boolean") left: boolean;
     @type("boolean") right: boolean;
@@ -54,6 +55,7 @@ class Player extends Schema {
         this.y = y;
         this.ai = ai;
         this.ducked = false;
+        this.sliding = false;
         this.left = false;
         this.right = false;
         this.onSurface = false;
@@ -81,6 +83,7 @@ class Player extends Schema {
         this.xVelocity = 0;
         this.yVelocity = 0;
         this.ducked = false;
+        this.sliding = false;
         this.left = false;
         this.right = false;
         this.health = 100;
@@ -126,7 +129,10 @@ class Player extends Schema {
                     anyCollision = true;
                     break;
                 }
-                if(xCollision && newPosition.y <= level.platforms[i].topY()){
+                // Only count what can be landed on, with at least half the feet over it.
+                var middle = newPosition.x + Constants.PLAYERWIDTH / 2;
+                var underfoot = middle >= level.platforms[i].leftX() && middle <= level.platforms[i].rightX();
+                if(underfoot && newPosition.y <= level.platforms[i].topY() && !NOT_LAND.includes(level.platforms[i].type) && level.platforms[i].durability > 0){
                     onLand = true;
                 }
             };

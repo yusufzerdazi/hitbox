@@ -1,9 +1,9 @@
+import RunnerAi from '../players/ai/runnerAi';
 import GameMode from './gameMode';
 import Levels from '../level/levels';
 import Constants from '../constants';
 import Square from '../level/square';
 import Utils from '../utils';
-import RunningAi from '../players/runningAi';
 import { Room } from 'colyseus';
 import { HitboxRoomState } from '../rooms/schema/HitboxRoomState';
 import EndStatus from '../ranking/endStatus';
@@ -11,6 +11,7 @@ import Tree from '../level/tree';
 
 class DeathWall extends GameMode {
     jumpDistance: number;
+    last: Square;
     maxDistance: number;
     deathWallSpeed: number;
     winner: any;
@@ -18,26 +19,23 @@ class DeathWall extends GameMode {
     constructor(roomRef: Room<HitboxRoomState>){
         super(roomRef);
         this.damageEnabled = false;
-        this.possibleLevels = [Levels.DeathWall];
         this.roomRef.state.level = this.getLevel();
         this.title = "Death Wall";
         this.subtitle = "Don't touch the wall!";
         this.jumpDistance = 2 * ((2 * Constants.JUMPSPEED) / Constants.VERTICALACCELERATION) * Constants.TERMINAL;
+        this.last = this.roomRef.state.level.platforms[0];
         this.roomRef.state.level.deathWallX = - 2000;
         this.deathWallSpeed = 10;
         this.winner = null;
         this.setModeSpecificPlayers();
     }
 
-    setModeSpecificPlayers() {
-        this.roomRef.state.players.forEach((player, clientId) => {
-            if(player.ai){
-                var newAI = new RunningAi(player.colour, player.name);
-                newAI.clientId = Utils.uuidv4();
-                newAI.score = player.score;
-                this.roomRef.state.players.set(clientId, newAI);
-            }
-        });
+    makeAi(colour: string, name: string){
+        return new RunnerAi(colour, name);
+    }
+
+    static levels(){
+        return [Levels.DeathWall];
     }
 
     endCondition(){
@@ -56,6 +54,14 @@ class DeathWall extends GameMode {
             return new EndStatus(true, this.winner);
         }
         return new EndStatus(false);
+    }
+
+    // How far a jump and a second one in the air carry a runner who has to come
+    // down `climb` higher than they left.
+    reach(climb: number){
+        var g = Constants.VERTICALACCELERATION, v = Constants.JUMPSPEED;
+        var eachJump = (v + Math.sqrt(Math.max(0, v * v - g * climb))) / g;
+        return 2 * eachJump * Constants.TERMINAL;
     }
 
     onGameStart(){
@@ -99,12 +105,14 @@ class DeathWall extends GameMode {
             return false;
         }
 
-        var newPlatformX = farthestRigthPlatformX + (this.jumpDistance) * Math.random() + (farthestRigthPlatformX / 50);
         var newPlatformY = Constants.HEIGHT / 2 - Math.random() * 1000;
+        var gap = this.jumpDistance * Math.random() + farthestRigthPlatformX / 50;
+        var newPlatformX = this.last.rightX() + Math.min(gap, 0.75 * this.reach(this.last.topY() - newPlatformY));
         var newPlatformWidth = 200 + Math.random() * 1000;
         var newPlatformHeight = 200;
 
-        this.roomRef.state.level.platforms.push(new Square(newPlatformX, newPlatformY, newPlatformWidth, newPlatformHeight));
+        this.last = new Square(newPlatformX, newPlatformY, newPlatformWidth, newPlatformHeight);
+        this.roomRef.state.level.platforms.push(this.last);
         if(Math.random() > 0.75){
             new Tree(newPlatformX + newPlatformWidth / 2, newPlatformY, 400, 400).components.forEach(t => {
                 this.roomRef.state.level.platforms.push(t);

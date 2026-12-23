@@ -1,27 +1,130 @@
-.scoresContainer {
-    vertical-align: top;
-    display: inline-block;
-    background-color: black;
+.scoreboard {
+    box-sizing: border-box;
+    width: 230px;
+    margin: 0;
+    padding: 5px;
+    list-style: none;
+    transition: opacity 200ms;
+}
+
+.faded {
+    opacity: 0;
+}
+
+.row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 26px;
+    padding: 0 8px 0 6px;
+    border-radius: var(--radius-sm);
+    font-size: 16px;
+    line-height: 1;
+}
+
+.row:nth-child(n + 9):not(.me) {
+    display: none;
+}
+
+.me {
+    background: var(--cream);
+    color: var(--ink);
+}
+
+.chip {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 15px;
+    height: 13px;
+    margin-bottom: 3px;
+    border-radius: 3px;
+    box-shadow: 0 3px 0 rgba(0, 0, 0, 0.45), inset 0 3px 0 rgba(255, 255, 255, 0.3);
+}
+
+.name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: left;
+    line-height: 1.3;
+}
+
+.score {
+    min-width: 14px;
+    font-size: 18px;
+    text-align: right;
+}
+
+.boxes {
+    color: var(--yellow);
+}
+
+.me .boxes {
+    color: #8a5a00;
+}
+
+.halo,
+.crown {
+    display: flex;
+    color: var(--yellow);
+}
+
+.me .halo,
+.me .crown {
+    color: var(--yellow-dark);
+}
+
+.dead .chip {
+    background: none !important;
+    box-shadow: none;
+}
+
+.dead .name,
+.dead .score {
+    opacity: 0.55;
+}
+
+.dead .name {
+    text-decoration: line-through;
+}
+
+.me.dead .name,
+.me.dead .score {
     opacity: 0.7;
-    margin: 15px 0px 15px 15px;
-    text-align: center a;
-    color: white;
-    height: 50px;
 }
 
-.scoresTitle {
-    height: 32px;
-    margin: 5px;
-    padding: 8px 10px 32px;
-    background-color: darkslategray;
-    cursor: pointer;
+.skull {
+    font-size: 15px;
+    margin-top: 3px;
 }
 
-.scoresTitle:hover {
-    opacity: 0.7;
+@media (max-height: 720px) {
+    .row:nth-child(n + 6):not(.me) {
+        display: none;
+    }
 }
 
-.scoresTable {
-    max-height: calc(100vh - 135px);
-    overflow-y: scroll;
+@media (max-height: 500px) {
+    .scoreboard {
+        width: 176px;
+        padding: 3px;
+    }
+
+    .row {
+        height: 20px;
+        font-size: 13px;
+        gap: 5px;
+    }
+
+    .score {
+        font-size: 15px;
+    }
+
+    .row:nth-child(n + 5):not(.me) {
+        display: none;
+    }
 }

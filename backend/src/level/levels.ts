@@ -53,6 +53,77 @@ function makeHill(
     return [...fills, ...slopes];
 }
 
+// A stretch of ground described by the points its surface passes through, left
+// to right. A third entry bends the way there from the point before: it maps 0..1
+// along to 0..1 of the climb.
+type Curve = (t: number) => number;
+type Knot = [number, number, Curve?];
+
+const ease: Curve = t => (1 - Math.cos(Math.PI * t)) / 2;
+const flattenOut: Curve = t => 1 - (1 - t) * (1 - t);
+
+// Adds the same ground again, reflected about the middle of the map.
+function mirrored(left: Knot[]): Knot[] {
+    const right = left.map(([x, y], i): Knot => {
+        const curve = left[i + 1]?.[2];
+        return [Constants.WIDTH - x, y, curve && (t => 1 - curve(1 - t))];
+    });
+    return [...left, ...right.reverse()];
+}
+
+// Solid ground under the given surface, down to `base`.
+function makeTerrain(knots: Knot[], base: number = Constants.HEIGHT): Shape[] {
+    const points = [{ x: knots[0][0], y: knots[0][1] }];
+    knots.slice(1).forEach(([x, y, curve]) => {
+        const from = points[points.length - 1];
+        const steps = curve ? Math.max(4, Math.round(Math.abs(x - from.x) / 80)) : 1;
+        for (let i = 1; i <= steps; i++) {
+            points.push({
+                x: from.x + (x - from.x) * i / steps,
+                y: from.y + (y - from.y) * (curve ? curve(i / steps) : 1)
+            });
+        }
+    });
+    const left = points[0].x, right = points[points.length - 1].x;
+    const lowest = Math.max(...points.map(p => p.y));
+    // Fills go first so they're drawn behind the slopes.
+    const fills: Shape[] = [], tops: Shape[] = [];
+    for (let i = 0; i + 1 < points.length; i++) {
+        const a = points[i], b = points[i + 1], width = b.x - a.x;
+        // Too slight to be worth a slope: carry the height on instead.
+        if (Math.abs(a.y - b.y) < 0.5) b.y = a.y;
+        const foot = Math.max(a.y, b.y);
+        if (a.y === b.y) {
+            if (foot < lowest) tops.push(new Square(a.x, foot, width, lowest - foot));
+            continue;
+        }
+        if (foot < lowest) fills.push(new Square(a.x, foot, width, lowest - foot, "hillfill"));
+        tops.push(new Slope(a.x, Math.min(a.y, b.y), width, Math.abs(a.y - b.y), a.y > b.y ? "up-right" : "up-left"));
+    }
+    // Fills can be walked through, so a cliff under a slope at either end needs a
+    // wall just inside it.
+    const cliffs = fills.filter(f => f.x === left || f.x + f.width === right)
+        .map(f => new Square(f.x === left ? left : right - 20, f.y + 30, 20, Math.max(1, f.height - 30)));
+    return [new Square(left, lowest, right - left, base - lowest), ...fills, ...cliffs, ...tops];
+}
+
+// A bowl with a raised rim, set into ground at height `floor`.
+function crater(centre: number, radius: number, floor: number, rim: number, bowl: number): Knot[] {
+    return [
+        [centre - 1.3 * radius, floor],
+        [centre - radius, rim, ease],
+        [centre - 0.45 * radius, bowl, ease],
+        [centre + 0.45 * radius, bowl],
+        [centre + radius, rim, ease],
+        [centre + 1.3 * radius, floor, ease],
+    ];
+}
+
+// The left-hand run of Rollercoaster, ending in a kicker over the first gap.
+const COASTER: Knot[] = [
+    [-4000, -700], [-3600, -700], [-2350, 330, ease], [-2100, 330], [-1650, -60, ease], [-1200, 330, ease], [-1000, 330], [-650, 120]
+];
+
 export default {
     Basic: () => new Level("Basic", new ArraySchema<Square>(
         new Square(-1500, -Constants.HEIGHT / 2 - 1000, 500, 3 * Constants.HEIGHT / 2 + 1000, "border"), // Left wall
@@ -124,8 +195,18 @@ export default {
         new Tree(3 * Constants.WIDTH / 2, Constants.HEIGHT / 2, 400, 500),
         new House(-200, Constants.HEIGHT / 2, 800, 500)
     ), new Square(-1000, -3 * Constants.HEIGHT / 2, Constants.WIDTH + 2000, 2 * Constants.HEIGHT), 0.5, 0.5),
-    Space: () => new Level("Space", new ArraySchema<Square>(
-        new Square(-1500, 2 * Constants.HEIGHT, Constants.WIDTH + 3000, Constants.HEIGHT / 2), // Ground
+    Space: () => new Level("Space", new ArraySchema<Shape>(
+        ...makeTerrain([
+            [-1500, 250],
+            ...crater(-700, 550, 250, 170, 385),
+            ...crater(450, 280, 250, 205, 320),
+            ...crater(1650, 500, 250, 180, 370),
+            [Constants.WIDTH + 1500, 250],
+        ]),
+        // Boulders in low orbit
+        new Square(-950, -330, 500, 110),
+        new Square(1400, -420, 500, 110),
+        new Square(250, -750, 460, 110),
         new Square(-2000, -9 * Constants.HEIGHT / 2, 500, 11 * Constants.HEIGHT / 2 + 500, "border"),
         new Square(Constants.WIDTH + 1500, -9 * Constants.HEIGHT / 2, 500, 11 * Constants.HEIGHT / 2 + 500, "border"),
         new Square(-2000, -9 * Constants.HEIGHT / 2 - 500, Constants.WIDTH + 4000, 500, "border"),
@@ -187,5 +268,156 @@ export default {
         new Square(Constants.WIDTH / 2 - 100, -200, 200, 30),
         // Right ramp of pyramid
         new Slope(Constants.WIDTH / 2 + 100, -200, 500, 470, "up-left"),
-    ), new Square(-1000, -1000, 2000 + Constants.WIDTH, 1000 + Constants.HEIGHT), null, null)
+    ), new Square(-1000, -1000, 2000 + Constants.WIDTH, 1000 + Constants.HEIGHT), null, null),
+    // Rocks drifting over the moondust. Very low gravity, nothing to catch you.
+    Asteroids: () => new Level("Asteroids", new ArraySchema<Shape>(
+        ...makeTerrain(mirrored([[-150, 250], [50, 250], [200, 180, ease], [380, 330, ease]]), 470),
+        ...makeTerrain([[-1900, 120], [-1700, 120], [-1500, 30, ease], [-1300, 120, ease], [-1100, 120]], 290),
+        ...makeTerrain([[2060, 120], [2260, 120], [2460, 30, ease], [2660, 120, ease], [2860, 120]], 290),
+        new Square(-800, -150, 450, 140),
+        new Square(1310, -150, 450, 140),
+        new Square(-1500, -480, 380, 130),
+        new Square(290, -430, 380, 130),
+        new Square(2080, -480, 380, 130),
+        new Square(-450, -800, 340, 120),
+        new Square(1070, -800, 340, 120),
+    ), new Square(-1900, -1200, 4760, 1650), 0.5, null, 0.5),
+    // High cliffs either side of a valley, joined by a bridge.
+    Canyon: () => new Level("Canyon", new ArraySchema<Shape>(
+        ...makeTerrain(mirrored([[-2200, -150], [-1300, -150], [-900, 60, ease], [-600, 60], [-150, 380, ease]])),
+        new Square(130, -150, 700, 70),
+        new Square(-700, -480, 350, 90),
+        new Square(1310, -480, 350, 90),
+    ), new Square(-2200, -900, 5360, 1250), 0.5, null),
+    // Three islands with a ramp at every gap: hit one at speed and you clear it.
+    Ramps: () => new Level("Ramps", new ArraySchema<Shape>(
+        ...makeTerrain([[-2700, 270], [-1500, 270], [-1150, 110]]),
+        ...makeTerrain(mirrored([[-100, 110], [250, 270]])),
+        ...makeTerrain([[2110, 110], [2460, 270], [3660, 270]]),
+        new Square(-900, -420, 550, 90),
+        new Square(1310, -420, 550, 90),
+    ), new Square(-2700, -900, 6360, 1150), 0.5, null),
+    // One big mountain with a bowl at the top to fight over.
+    Summit: () => new Level("Summit", new ArraySchema<Shape>(
+        ...makeTerrain(mirrored([[-1700, 270], [-1100, 270], [-100, -450, ease], [60, -450], [280, -330, ease]])),
+        new Square(-1500, -120, 420, 90),
+        new Square(2040, -120, 420, 90),
+        new Square(-900, -560, 360, 90),
+        new Square(1500, -560, 360, 90),
+    ), new Square(-1700, -1100, 4360, 1350), 0.5, null),
+    // Quarter pipes against both walls, bumps and a box in between, rails above.
+    SkatePark: () => new Level("Skate Park", new ArraySchema<Shape>(
+        new Square(-2200, -1500, 500, 1500 + Constants.HEIGHT, "border"),
+        new Square(Constants.WIDTH + 1700, -1500, 500, 1500 + Constants.HEIGHT, "border"),
+        new Square(-2200, -1500, 4400 + Constants.WIDTH, 500, "border"),
+        ...makeTerrain(mirrored([
+            [-1700, -110], [-1000, 270, flattenOut],
+            [-650, 270], [-475, 190, ease], [-300, 270, ease],
+            [30, 270], [280, 100]
+        ])),
+        new Square(-800, -250, 550, 60),
+        new Square(1210, -250, 550, 60),
+        new Square(280, -420, 400, 60),
+    ), new Square(-1700, -1000, 3400 + Constants.WIDTH, 1250), null, null),
+    // Floating gardens with nothing but sea underneath.
+    SkyIslands: () => new Level("Sky Islands", new ArraySchema<Square>(
+        new Square(130, 270, 700, 220),
+        new Square(-620, 90, 500, 150),
+        new Square(1080, 90, 500, 150),
+        new Square(-1500, -120, 600, 170),
+        new Square(1860, -120, 600, 170),
+        new Square(-500, -330, 420, 130),
+        new Square(1040, -330, 420, 130),
+        new Square(230, -560, 500, 140),
+        new Tree(-1250, -120, 400, 500),
+        new Tree(2210, -120, 400, 500),
+    ), new Square(-1500, -1100, 3960, 1350), 0.5, null),
+    // Capture the flag over rolling country.
+    Valley: () => new Level("Valley", new ArraySchema<Shape>(
+        new Square(-3500, -Constants.HEIGHT, 500, 2 * Constants.HEIGHT, "goal", Constants.TEAM1),
+        new Square(Constants.WIDTH + 3000, -Constants.HEIGHT, 500, 2 * Constants.HEIGHT, "goal", Constants.TEAM2),
+        ...makeTerrain(mirrored([
+            [-3500, 270], [-2700, 270], [-2000, 0, ease], [-1700, 0], [-900, 380, ease], [-500, 380], [300, -20, ease]
+        ])),
+        new Square(-1000, -150, 500, 90),
+        new Square(1460, -150, 500, 90),
+        new Square(230, -430, 500, 90),
+    ), new Square(-3000, -1000, Constants.WIDTH + 6000, 1300), 0.5, null),
+    // Two halves of a volcano with an open crater between them.
+    Volcano: () => new Level("Volcano", new ArraySchema<Shape>(
+        ...makeTerrain([[-1900, 250], [-1300, 250], [-1000, 150, ease], [-750, 150], [-50, -330, ease], [170, -330]]),
+        ...makeTerrain([[790, -330], [1010, -330], [1710, 150, ease], [1960, 150], [2260, 250, ease], [2860, 250]]),
+        // Rock still hanging over the crater, and a ledge inside it.
+        new Square(330, -560, 300, 90),
+        new Square(380, 60, 200, 80),
+        new Square(-1250, -230, 380, 90),
+        new Square(1830, -230, 380, 90),
+    ), new Square(-1900, -1000, 4760, 1250), 0.5, null, 1, { theme: "volcano" }),
+    // One long piste with moguls and a jump. The lift is for getting back up.
+    SkiSlope: () => new Level("Ski Slope", new ArraySchema<Shape>(
+        ...makeTerrain([
+            [-3000, -1150], [-2500, -1150], [-1500, -650, ease], [-1300, -700, ease], [-1050, -560, ease], [-850, -610, ease],
+            [-100, -180, ease], [250, -180], [500, -270]
+        ]),
+        ...makeTerrain([[900, -120], [1900, 250, ease], [2150, 180, ease], [2400, 270, ease], [3300, 270], [3700, 90, ease], [3900, 90]]),
+        new Square(2500, -120, 320, 70),
+        new Square(1900, -420, 320, 70),
+        new Square(1150, -680, 320, 70),
+        new Square(350, -900, 320, 70),
+        new Square(-500, -1120, 320, 70),
+        new Square(-1300, -1330, 320, 70),
+    ), new Square(-3000, -1900, 6900, 2150), 0.5, null, 1, { theme: "snow", grip: 0.4 }),
+    // Slippery floes of every size, nothing but cold water between.
+    Icebergs: () => new Level("Icebergs", new ArraySchema<Shape>(
+        ...makeTerrain([[-2300, 380], [-1950, 60, ease], [-1800, 60], [-1300, 380, ease]], 640),
+        new Square(-1000, 300, 500, 340),
+        ...makeTerrain(mirrored([[-150, 340], [100, 130, ease], [330, 200, ease]]), 640),
+        new Square(1460, 300, 500, 340),
+        ...makeTerrain([[2260, 380], [2760, 60, ease], [2910, 60], [3260, 380, ease]], 640),
+        new Square(-750, -110, 420, 100),
+        new Square(1290, -110, 420, 100),
+        new Square(270, -330, 420, 100),
+        new Square(-1450, -330, 380, 100),
+        new Square(2030, -330, 380, 100),
+    ), new Square(-2300, -900, 5560, 1200), 0.5, null, 1, { theme: "snow", grip: 0.4 }),
+    // Big drops into dips and kickers: made for sliding.
+    Rollercoaster: () => new Level("Rollercoaster", new ArraySchema<Shape>(
+        ...makeTerrain(mirrored(COASTER).slice(0, COASTER.length)),
+        ...makeTerrain(mirrored([[-150, 270], [80, 270], [480, 60, ease]])),
+        ...makeTerrain(mirrored(COASTER).slice(COASTER.length)),
+        new Square(-1850, -480, 400, 80),
+        new Square(2410, -480, 400, 80),
+        new Square(-500, -330, 380, 80),
+        new Square(1080, -330, 380, 80),
+        new Square(290, -620, 380, 80),
+    ), new Square(-4000, -1300, 8960, 1600), 0.5, null),
+    // Steps up both sides of a walled pit, with a stage in the middle.
+    Colosseum: () => new Level("Colosseum", new ArraySchema<Square>(
+        new Square(-2200, -1700, 500, 1700 + Constants.HEIGHT, "border"),
+        new Square(Constants.WIDTH + 1700, -1700, 500, 1700 + Constants.HEIGHT, "border"),
+        new Square(-2200, -1700, 4400 + Constants.WIDTH, 500, "border"),
+        new Square(-1700, 270, 3400 + Constants.WIDTH, 270),
+        ...[0, 1, 2, 3].map(step => new Square(-1700, 150 - 120 * step, 1180 - 270 * step, 120)),
+        ...[0, 1, 2, 3].map(step => new Square(Constants.WIDTH + 520 + 270 * step, 150 - 120 * step, 1180 - 270 * step, 120)),
+        new Square(180, 150, 600, 120),
+        new Square(330, 60, 300, 90),
+        new Square(-350, -230, 340, 70),
+        new Square(970, -230, 340, 70),
+        new Square(230, -520, 500, 80),
+    ), new Square(-1700, -1100, 3400 + Constants.WIDTH, 1350), null, null),
+    // A shaft full of ledges, going up a very long way.
+    Spire: () => new Level("Spire", new ArraySchema<Square>(
+        new Square(-1300, -4300, 500, 4300 + Constants.HEIGHT, "border"),
+        new Square(Constants.WIDTH + 800, -4300, 500, 4300 + Constants.HEIGHT, "border"),
+        new Square(-800, 270, 1600 + Constants.WIDTH, 270),
+        ...Array.from({ length: 6 }, (_, i) => {
+            const y = -620 * i;
+            return [
+                new Square(-800, y - 20, 520, 80), new Square(Constants.WIDTH + 280, y - 20, 520, 80),
+                new Square(230, y - 320, 500, 80)
+            ];
+        }).reduce((all, floor) => [...all, ...floor], []),
+        new Square(-500, -3740, 420, 80),
+        new Square(Constants.WIDTH + 80, -3740, 420, 80),
+    ), new Square(-800, -900, 1600 + Constants.WIDTH, 1150), null, null)
 }

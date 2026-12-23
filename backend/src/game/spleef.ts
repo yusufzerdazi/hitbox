@@ -1,3 +1,4 @@
+import SpleefAi from '../players/ai/spleefAi';
 import Levels from '../level/levels';
 import Shape from '../level/shape';
 import { Room } from 'colyseus';
@@ -13,9 +14,15 @@ class Spleef extends BattleRoyale {
     constructor(roomRef: Room<HitboxRoomState>){
         super(roomRef);
         this.damageEnabled = false;
-        this.possibleLevels = [Levels.Spleef];
-        this.roomRef.state.level = this.getLevel();
         this.title = "Spleef";
+    }
+
+    makeAi(colour: string, name: string){
+        return new SpleefAi(colour, name);
+    }
+
+    static levels(){
+        return [Levels.Spleef];
     }
 
     onLanding(platform: Shape, player: Player) {

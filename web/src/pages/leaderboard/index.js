@@ -5,7 +5,10 @@ import DataTable, { createTheme } from 'react-data-table-component';
 import { store } from '../../redux/store';
 import styles from './styles.module.css';
 import Utils from '../../utils';
+import Num from '../../components/hud/Num';
 import { PlayFabClient } from 'playfab-sdk';
+import { Link } from 'react-router-dom';
+import hitbox from '../../assets/hitbox.svg';
 
 const mapStateToProps = state => {
   return {
@@ -13,19 +16,29 @@ const mapStateToProps = state => {
   }
 };
 
-createTheme('dark', {
+createTheme('hitbox', {
   text: {
-    primary: '#FFFFFF',
-    secondary: 'rgba(255, 255, 255, 0.7)',
-    disabled: 'rgba(0,0,0,.12)',
+    primary: '#1c1c28',
+    secondary: '#5b5869',
+    disabled: 'rgba(28, 28, 40, 0.3)',
   },
   background: {
-    default: '#000000',
+    default: 'transparent',
   },
   divider: {
-    default: 'rgba(81, 81, 81, 1)',
+    default: '#f0e4c6',
+  },
+  sortFocus: {
+    default: '#1c1c28',
   },
 });
+
+const tableStyles = {
+  headCells: { style: { fontSize: '16px', color: '#5b5869' } },
+  rows: { style: { fontSize: '18px', minHeight: '44px' } },
+};
+
+const number = name => row => row[name] === undefined ? '' : <Num>{row[name]}</Num>;
 
 const columns = [
   {
@@ -36,6 +49,7 @@ const columns = [
   {
     name: 'Wins',
     selector: 'wins',
+    cell: number('wins'),
     sortable: true,
     right: true,
     sortFunction: (rowA, rowB) => Utils.sortFunction(rowA, rowB, 'wins')
@@ -43,6 +57,7 @@ const columns = [
   {
     name: 'Kills',
     selector: 'kills',
+    cell: number('kills'),
     sortable: true,
     right: true,
     sortFunction: (rowA, rowB) => Utils.sortFunction(rowA, rowB, 'kills')
@@ -50,6 +65,7 @@ const columns = [
   {
     name: 'Deaths',
     selector: 'deaths',
+    cell: number('deaths'),
     sortable: true,
     right: true,
     sortFunction: (rowA, rowB) => Utils.sortFunction(rowA, rowB, 'deaths')
@@ -57,6 +73,7 @@ const columns = [
   {
     name: 'Losses',
     selector: 'losses',
+    cell: number('losses'),
     sortable: true,
     right: true,
     sortFunction: (rowA, rowB) => Utils.sortFunction(rowA, rowB, 'losses')
@@ -64,6 +81,7 @@ const columns = [
   {
     name: 'Kill/Death',
     selector: 'killdeath',
+    cell: number('killdeath'),
     sortable: true,
     right: true,
     sortFunction: (rowA, rowB) => Utils.sortFunction(rowA, rowB, 'killdeath')
@@ -71,6 +89,7 @@ const columns = [
   {
     name: 'Rank',
     selector: 'rank',
+    cell: number('rank'),
     sortable: true,
     right: true,
     sortFunction: (rowA, rowB) => Utils.sortFunction(rowA, rowB, 'rank')
@@ -135,18 +154,38 @@ class Leaderboard extends React.Component {
     this.loadLeaderboards();
   }
 
+  renderTable() {
+    if(!this.props.user?.loggedIn){
+      return <p className={styles.message}>Log in to the game to see the leaderboard.</p>;
+    }
+    if(!this.state.leaderboardsArray){
+      return <div className={styles.message}><div className="hb-spinner" /></div>;
+    }
+    return (
+      <DataTable
+        theme="hitbox"
+        noHeader={true}
+        customStyles={tableStyles}
+        columns={columns}
+        onRowClicked={this.props.click}
+        data={this.state.leaderboardsArray}
+        defaultSortField={'rank'}
+        defaultSortAsc={false}
+      />
+    );
+  }
+
   render() {
     return (
-      <div className={styles.tableContainer}>
-        {this.state.leaderboardsArray ? <DataTable
-          theme="dark"
-          noHeader={true}
-          columns={columns}
-          onRowClicked={this.props.click}
-          data={this.state.leaderboardsArray}
-          defaultSortField={'rank'}
-          defaultSortAsc={false}
-        /> : null}
+      <div className="hb-page">
+        <header className="hb-page-header">
+          <Link to="/"><img src={hitbox} alt="Hitbox" /></Link>
+          <Link to="/" className="hb-button hb-button-primary">Play</Link>
+        </header>
+        <main className="hb-panel hb-page-body">
+          <h1 className={styles.title}>Leaderboard</h1>
+          {this.renderTable()}
+        </main>
       </div>
     );
   }

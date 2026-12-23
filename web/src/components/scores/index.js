@@ -1,71 +1,33 @@
-
 import React from 'react';
 import styles from './styles.module.css';
-import { connect } from "react-redux";
-import Collapsible from 'react-collapsible';
-import DataTable from 'react-data-table-component';
-import Utils from '../../utils';
+import { Bomb, Crown, Halo, Skull } from '../hud/icons';
+import Num from '../hud/Num';
 
-const mapStateToProps = state => {
-    return {
-        players: state.stats.players,
-    }
+// Live standings. Rows arrive sorted; anything past the first few is hidden by
+// CSS (depending on screen height), except the local player.
+const Scoreboard = ({ rows, goal, bomb, faded }) => {
+    if (!rows.length) return null;
+
+    return (
+        <ol className={`hb-panel-ink ${styles.scoreboard} ${faded ? styles.faded : ''}`} aria-label="Scoreboard">
+            {rows.map(row => (
+                <li
+                    key={row.key}
+                    className={[styles.row, row.me && styles.me, !row.alive && styles.dead].filter(Boolean).join(' ')}
+                >
+                    <span className={styles.chip} style={{ backgroundColor: row.colour }}>
+                        {!row.alive && <Skull className={styles.skull} />}
+                    </span>
+                    <span className={styles.name}>{row.name}</span>
+                    {!row.alive && <span className="hb-sr-only">dead</span>}
+                    {row.it && <span className={styles.halo} title={bomb ? "Has the bomb" : "Has the halo"}>{bomb ? <Bomb /> : <Halo />}</span>}
+                    {row.winner && <span className={styles.crown} title="Last winner"><Crown /></span>}
+                    {goal && <span className={styles.boxes} title="Points"><Num>{row.lives}</Num>/{goal}</span>}
+                    <span className={styles.score} title="Wins"><Num>{row.score}</Num></span>
+                </li>
+            ))}
+        </ol>
+    );
 };
 
-const mapDispatchToProps = dispatch => ({
-});
-
-const columns = [
-  {
-    name: 'Name',
-    selector: 'name',
-    sortable: true
-  },
-  {
-    name: 'Wins',
-    selector: 'score',
-    sortable: true,
-    right: true,
-    sortFunction: (rowA, rowB) => Utils.sortFunction(rowA, rowB, 'score')
-  }
-];
-
-class Scores extends React.Component {
-  constructor(props){
-    super(props);
-    this.state = {};
-  }
-
-  toggleState(field){
-    var newState = {};
-    newState[field] = !this.state[field];
-    this.setState(newState);
-  }
-
-  render() {
-    return (
-      <>
-      { this.props.players ?
-      <div className={styles.scoresContainer}>
-        <div className={styles.scoresTitle} onClick={() => this.toggleState("optionsOpen")}>
-          View Scores
-        </div>
-        <div className={styles.scoresTable}>
-          <Collapsible easing="ease-in-out" open={this.state.optionsOpen} >
-            {this.props.players ? <DataTable
-              theme="dark"
-              noHeader={true}
-              noTableHead={true}
-              columns={columns}
-              dense={true}
-              data={this.props.players.filter(p => !p.orb && p.type !== "flag")}
-            /> : null}
-          </Collapsible>
-        </div>
-      </div> : <></> }
-      </>
-    );
-  }
-}
-
-export default connect(mapStateToProps, mapDispatchToProps)(Scores);
+export default React.memo(Scoreboard);

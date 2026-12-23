@@ -7,6 +7,7 @@ import styles from './mobileControls.module.css';
 const MobileControls = ({ gameService, isPlaying }) => {
     const movementRef = useRef({ x: 0, y: 0 });
     const isJumpingRef = useRef(false);
+    const crouchedAtRef = useRef(null);
 
     // Handle analog stick movement
     const handleMove = (movement) => {
@@ -49,9 +50,20 @@ const MobileControls = ({ gameService, isPlaying }) => {
         gameService.jump(false);
     };
 
+    // A quick flick still crouches for a moment.
+    const endCrouch = () => {
+        if (crouchedAtRef.current === null) return;
+        const held = Date.now() - crouchedAtRef.current;
+        crouchedAtRef.current = null;
+        setTimeout(() => {
+            if (crouchedAtRef.current === null) gameService.crouch(false);
+        }, Math.max(0, 200 - held));
+    };
+
     // Handle swipe actions for boost and crouch
     const handleSwipe = (action, direction) => {
         if (!gameService || !isPlaying) return;
+        if (action !== 'crouch') endCrouch();
 
         switch (action) {
             case 'boostLeft':
@@ -77,8 +89,9 @@ const MobileControls = ({ gameService, isPlaying }) => {
                 }
                 break;
             case 'crouch':
+                // Held until the finger lifts, so slopes can be slid down.
                 gameService.crouch(true);
-                setTimeout(() => gameService.crouch(false), 200);
+                crouchedAtRef.current = Date.now();
                 break;
         }
     };
@@ -88,7 +101,7 @@ const MobileControls = ({ gameService, isPlaying }) => {
     };
 
     const handleSwipeRelease = () => {
-        // Optional: Handle release after swipe
+        endCrouch();
     };
 
     // Cleanup on unmount

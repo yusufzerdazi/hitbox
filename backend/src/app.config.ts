@@ -3,7 +3,6 @@ import { monitor } from "@colyseus/monitor";
 import cors from "cors";
 
 import { GameRoom } from './rooms/gameRoom';
-import { GameRoom3D } from './3d/room3d';
 import { PlayFabServer } from 'playfab-sdk';
 
 PlayFabServer.settings.titleId = '5B7C3';
@@ -18,10 +17,7 @@ export default config({
          */
 
         gameServer.define('Game', GameRoom)
-            .filterBy(['gameMode', 'map', 'room']);
-
-        gameServer.define('Game3D', GameRoom3D)
-            .filterBy(['gameMode', 'map', 'room']);
+            .filterBy(['gameMode', 'map', 'room', 'cycle']);
 
     },
 

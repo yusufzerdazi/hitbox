@@ -128,6 +128,7 @@ class GameService {
         this.keydownListener = null;
         this.keyupListener = null;
         this.roomListeners = new Map();
+        this.lastImpact = {};
     }
         
 
@@ -152,54 +153,46 @@ class GameService {
 
         // Add room message listeners
         this.addRoomListener('collision', (collision) => {
-            if (this.soundEnabled && this.mounted) {
-                var collisionEvent = {
-                    ...collision,
-                    type: "collision"
-                };
-                
+            if (!this.mounted) return;
+            const heavy = collision.speed >= 30;
+            if (this.soundEnabled) {
                 switch(collision.type){
                     case "player":
-                        if(collision.speed < 30 ? this.playerHit() : this.playSound(this.thwackSound)){
-                            this.canvasRef.current.event(collisionEvent);
-                        }
+                        heavy ? this.playSound(this.thwackSound) : this.playerHit();
                         break;
                     case "box":
-                        if(this.playSound(this.boxSound)){
-                            this.canvasRef.current.event(collisionEvent);
-                        }
+                        this.playSound(this.boxSound);
                         break;
                     case "football":
-                        if(this.footballHit(collision.speed >= 30)){
-                            this.canvasRef.current.event(collisionEvent);
-                        }
+                        this.footballHit(heavy);
                         break;
                     default:
                         break;
                 }
             }
+            // Players in contact collide on every server tick; one impact per
+            // moment is enough.
+            const now = Utils.millis();
+            const impact = collision.type + (heavy ? "-heavy" : "");
+            if (now - (this.lastImpact[impact] || 0) < 150) return;
+            this.lastImpact[impact] = now;
+            this.canvasRef.current.event({ ...collision, type: "collision", kind: collision.type });
         });
 
         this.addRoomListener('hitWall', (hit) => {
-            if (this.soundEnabled && this.mounted) {
+            if (!this.mounted) return;
+            if (this.soundEnabled) {
                 this.playSound(this.wallSound);
-                var hitEvent = {
-                    ...hit,
-                    type: "hit"
-                };
-                this.canvasRef.current.event(hitEvent);
             }
+            this.canvasRef.current.event({ ...hit, type: "hit" });
         });
 
         this.addRoomListener('boost', (boost) => {
-            var boostEvent = {
-                ...boost,
-                type: "boost"
-            };
-            if (this.soundEnabled && this.mounted) {
+            if (!this.mounted) return;
+            if (this.soundEnabled) {
                 this.playSound(this.whooshSound);
-                this.canvasRef.current.event(boostEvent);
             }
+            this.canvasRef.current.event({ ...boost, type: "boost" });
         });
 
         this.addRoomListener('winner', (winner) => {
@@ -413,7 +406,8 @@ class GameService {
         this.room = await this.client.joinOrCreate("Game", { 
             gameMode: urlParams.get('gameMode'), 
             map: urlParams.get('map'),
-            room: urlParams.get('room')
+            room: urlParams.get('room'),
+            cycle: urlParams.get('cycle')
 
         });
 
@@ -424,6 +418,10 @@ class GameService {
                 this.canvasRef.current.draw(newState, this.name, this.lastWinner, this.showGui);
                 this.updateRunning(newState.runningPlayers);
                 
+                if (this.hudRef.current) {
+                    this.hudRef.current.updateState(newState, this.name);
+                }
+
                 // Update HUD with current player data
                 if (this.hudRef.current && this.name) {
                     const currentPlayer = Array.from(newState.players.values()).find(p => p.name === this.name);

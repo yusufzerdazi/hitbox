@@ -37,6 +37,31 @@ interface PendingHit {
     platform: Shape;
 }
 
+// Feet this close to a surface count as touching it.
+const TOUCHING = 2;
+// Steepest ground a runner is kept on when it falls away beneath them.
+const STEEPEST = 1.5;
+// Gentlest slope that can be slid down, and the speed below which a slide that
+// has run out onto the flat ends in a crouch.
+const SLIPPERY = 0.1;
+const SLIDE_OVER = 5;
+
+const slopeTop = (slope: Slope) => slope.y;
+const slopeBottom = (slope: Slope) => slope.y + slope.height;
+// Change in y per pixel to the right: negative rises to the right.
+const gradient = (slope: Slope) =>
+    (slope.direction === "up-right" ? -1 : 1) * (slope.height / slope.width);
+// Height of the surface under a box from x - halfW to x + halfW. The corner on
+// the uphill side is the one that touches; past either end the surface is level.
+const surfaceUnder = (slope: Slope, x: number, halfW: number) => {
+    const upRight = slope.direction === "up-right";
+    const corner = Math.min(Math.max(upRight ? x + halfW : x - halfW, slope.x), slope.x + slope.width);
+    const along = (corner - slope.x) / slope.width;
+    return slope.y + slope.height * (upRight ? 1 - along : along);
+};
+const isOver = (shape: Shape, x: number, halfW: number) =>
+    x + halfW > shape.x && x - halfW < shape.x + shape.width;
+
 class Physics {
     private engine: Matter.Engine;
     private world: Matter.World;
@@ -46,6 +71,19 @@ class Physics {
     private playerKeys = new Map<Matter.Body, string>();
     private bodyToPlatform = new Map<number, Shape>();
     private wasOnSurface = new Map<string, boolean>();
+    // Slopes are resolved here rather than by Matter, see resolveSlopes().
+    private slopes: Slope[] = [];
+    // Gradient under each player who ended the last tick standing on a slope.
+    private footing = new Map<string, number>();
+    // Gradient of the ramp they came up, kept while they cross its lip.
+    private ramp = new Map<string, number>();
+    // Players still holding down since a slide began. They keep sliding wherever
+    // they land, rather than pounding or stopping dead.
+    private slid = new Set<string>();
+    // Players on their way down from a pound.
+    private pounding = new Set<string>();
+    // Players who have used the one jump they get in mid-air.
+    private airJumped = new Set<string>();
     // Tracks which platform body IDs each player was already touching last frame.
     // Used to fire wall-bounce only on the transition (not while held against the wall).
     private prevContacts = new Map<string, Set<number>>();
@@ -68,6 +106,8 @@ class Physics {
 
         const playerKey = (p: Player) => p.clientId || p.sessionId || p.name;
         const liveKeys = new Set<string>();
+        // Players on their way up, who mustn't be held to the ground.
+        const airborne = new Set<string>();
 
         // Apply input-driven velocity changes (boost, jump, drift, ducked) before integration.
         players.forEach((player) => {
@@ -78,15 +118,17 @@ class Physics {
             const skipBody =
                 !player.alive || !!player.attachedToPlayer || player.health === 0;
             if (skipBody) {
+                player.sliding = false;
                 this.removeBody(key);
                 return;
             }
 
             const body = this.ensureBody(key, player);
-            this.applyDuckedAndBoost(player, level, gameMode, messages);
+            this.applyDuckedAndBoost(player, key, level, messages);
             this.applyHorizontalAcceleration(player, level);
-            this.applyJump(player);
-            this.applyDriftDecay(player);
+            const jumped = this.applyJump(player, key);
+            this.applyDriftDecay(player, level);
+            if (player.sliding) this.applySlide(player, this.footing.get(key) || 0, level, messages);
 
             // Push schema state into the body for this tick. While ducked, the
             // original physics filters the player out of movement, so the body
@@ -94,10 +136,23 @@ class Physics {
             // jumps out of a crouch launch the player.
             const targetCenter = this.bodyCenterForPlayer(player);
             Matter.Body.setPosition(body, targetCenter);
-            Matter.Body.setVelocity(body, {
+            const velocity = {
                 x: player.ducked ? 0 : player.xVelocity,
                 y: player.yVelocity,
-            });
+            };
+            const slope = this.footing.get(key);
+            if (slope !== undefined && player.onSurface) {
+                // xVelocity is speed along the ground, so climbing covers less x.
+                velocity.x /= Math.hypot(1, slope);
+                const rise = -velocity.x * slope;
+                // Matter adds gravity on top, which would dip the feet into the
+                // corner of whatever the ramp leads up to.
+                if (!jumped) velocity.y = -rise - this.engine.gravity.y - TOUCHING / 4;
+                // Jumping up a steep slope has to outrun the ground.
+                else velocity.y = -Math.max(Constants.JUMPSPEED, rise + 5);
+            }
+            Matter.Body.setVelocity(body, velocity);
+            if (jumped || player.yVelocity < 0) airborne.add(key);
         });
 
         // Drop bodies for players that disappeared this tick.
@@ -133,8 +188,16 @@ class Physics {
             const player = players.find((p) => playerKey(p) === key);
             if (!player) return;
             const pre = preStep.get(key);
-            const hit = this.classifyContact(pair, body, platformBody);
+            let hit = this.classifyContact(pair, body, platformBody);
             if (!hit) return;
+            // Feet that were above the platform came in through its top, even if
+            // they only caught the corner. Without this a fast fall onto a ledge,
+            // or a run across two platforms side by side, reads as hitting a wall.
+            const feet = pre ? pre.y + player.height / 2 : Infinity;
+            if (hit !== "floor" && player.type !== "ball" && feet <= platform.topY() + TOUCHING) {
+                hit = "floor";
+                Matter.Body.setVelocity(body, { x: pre.xVel, y: 0 });
+            }
             const speed = pre ? pre.speed : Math.hypot(body.velocity.x, body.velocity.y);
             const prevSet = this.prevContacts.get(key);
             const isNewContact = !prevSet || !prevSet.has(platformBody.id);
@@ -159,6 +222,14 @@ class Physics {
             );
         });
         this.prevContacts = currentContacts;
+
+        players.forEach((player) => {
+            const key = playerKey(player);
+            const body = this.playerBodies.get(key);
+            const pre = preStep.get(key);
+            if (!body || !pre) return;
+            this.resolveSlopes(player, key, body, pre, airborne.has(key), gameMode, messages, onSurfaceNow);
+        });
 
         // Pull body state back into the schema.
         players.forEach((player) => {
@@ -209,8 +280,11 @@ class Physics {
         this.calculatePlayerCollisions(players, gameMode, messages);
 
         // Drowning: anything that falls past the death floor dies.
+        const methods =
+            level.theme === "volcano" ? Constants.LAVADEATHMETHODS
+            : level.gravity < 1 ? Constants.MOONDEATHMETHODS : Constants.SUICIDEMETHODS;
         PlayerTypes.livingPlayers(players).forEach((player) => {
-            if (player.y >= Constants.HEIGHT + Constants.PLAYERHEIGHT) {
+            if (player.y >= level.waterY + Constants.PLAYERHEIGHT) {
                 player.death();
                 messages.push([
                     "event",
@@ -220,10 +294,7 @@ class Physics {
                         causeOfDeath: "water",
                         killed: { name: player.name, colour: player.colour },
                         location: { x: player.x, y: player.y },
-                        method:
-                            Constants.SUICIDEMETHODS[
-                                Math.floor(Math.random() * Constants.SUICIDEMETHODS.length)
-                            ],
+                        method: methods[Math.floor(Math.random() * methods.length)],
                     },
                 ]);
             }
@@ -240,8 +311,8 @@ class Physics {
 
     private applyDuckedAndBoost(
         player: Player,
+        key: string,
         level: Level,
-        gameMode: GameMode,
         messages: any[]
     ) {
         if (player.boostRight && player.boostLeft) {
@@ -251,7 +322,7 @@ class Physics {
             player.boostCooldown + Constants.BOOSTCOST <= 100 &&
             player.alive
         ) {
-            player.xVelocity = Constants.BOOSTSPEED;
+            player.xVelocity = Math.max(player.xVelocity, Constants.BOOSTSPEED);
             player.boostCooldown += Constants.BOOSTCOST;
             messages.push(["boost", { name: player.name, direction: "right" }]);
         } else if (
@@ -259,7 +330,7 @@ class Physics {
             player.boostCooldown + Constants.BOOSTCOST <= 100 &&
             player.alive
         ) {
-            player.xVelocity = -Constants.BOOSTSPEED;
+            player.xVelocity = Math.min(player.xVelocity, -Constants.BOOSTSPEED);
             player.boostCooldown += Constants.BOOSTCOST;
             messages.push(["boost", { name: player.name, direction: "left" }]);
         } else if (
@@ -269,7 +340,8 @@ class Physics {
             player.boostCooldown + Constants.BOOSTCOST <= 100 &&
             player.alive
         ) {
-            player.xVelocity = Constants.BOOSTSPEED * Math.sign(player.xVelocity);
+            player.xVelocity =
+                Math.max(Math.abs(player.xVelocity), Constants.BOOSTSPEED) * Math.sign(player.xVelocity);
             player.boostCooldown += Constants.BOOSTCOST;
             messages.push([
                 "boost",
@@ -277,7 +349,24 @@ class Physics {
             ]);
         }
 
-        if (player.down && player.onSurface && player.yVelocity >= 0) {
+        if (player.onSurface) this.pounding.delete(key);
+        const grounded = player.down && player.onSurface && player.yVelocity >= 0;
+        player.sliding =
+            grounded &&
+            (Math.abs(this.footing.get(key) || 0) >= SLIPPERY ||
+                (this.slid.has(key) && Math.abs(player.xVelocity) > SLIDE_OVER));
+        if (player.sliding) {
+            const slope = this.footing.get(key) || 0;
+            // Pushing off downhill gets up to speed at once.
+            if (!this.slid.has(key) && player.xVelocity * slope >= 0) {
+                const kicked = Math.sign(slope) * Math.max(Math.abs(player.xVelocity), Constants.SLIDEKICK);
+                player.xVelocity = this.slideSpeed(player, player.xVelocity, kicked, messages);
+            }
+            this.slid.add(key);
+        }
+        else if (grounded || !player.down) this.slid.delete(key);
+
+        if (grounded && !player.sliding) {
             // The floor-contact handler also fires gameMode.onLanding once per
             // frame the player is on a platform; we don't double-fire here.
             player.ducked = true;
@@ -291,8 +380,10 @@ class Physics {
             player.down &&
             player.boostCooldown + Constants.BOOSTCOST <= 100 &&
             !player.onSurface &&
+            !this.slid.has(key) &&
             player.alive
         ) {
+            this.pounding.add(key);
             player.yVelocity = Constants.BOOSTSPEED;
             player.boostCooldown += Constants.BOOSTCOST;
             messages.push([
@@ -310,56 +401,90 @@ class Physics {
     }
 
     private applyHorizontalAcceleration(player: Player, level: Level) {
+        if (player.sliding) return;
+        const acceleration = Constants.ACCELERATION * this.gripOf(player, level);
         if (Math.abs(player.xVelocity) <= Constants.TERMINAL) {
             if (player.right) {
                 const m = player.right === true ? 1 : (1 / 0.75) * (player.right as number);
                 player.xVelocity =
-                    m * Math.min(player.xVelocity + Constants.ACCELERATION, Constants.TERMINAL);
+                    m * Math.min(player.xVelocity + acceleration, Constants.TERMINAL);
             }
             if (player.left) {
                 const m = player.left === true ? 1 : (1 / 0.75) * (player.left as number);
                 player.xVelocity =
-                    m * Math.max(player.xVelocity - Constants.ACCELERATION, -Constants.TERMINAL);
+                    m * Math.max(player.xVelocity - acceleration, -Constants.TERMINAL);
             }
         } else {
             if (player.right && player.xVelocity < 0) {
                 const m = player.right === true ? 1 : (1 / 0.75) * (player.right as number);
                 player.xVelocity =
-                    m * Math.min(player.xVelocity + Constants.ACCELERATION, Constants.TERMINAL);
+                    m * Math.min(player.xVelocity + acceleration, Constants.TERMINAL);
             } else if (player.left && player.xVelocity > 0) {
                 const m = player.left === true ? 1 : (1 / 0.75) * (player.left as number);
                 player.xVelocity =
-                    m * Math.max(player.xVelocity - Constants.ACCELERATION, -Constants.TERMINAL);
+                    m * Math.max(player.xVelocity - acceleration, -Constants.TERMINAL);
             } else {
                 player.xVelocity = player.xVelocity * Constants.FRICTION;
             }
         }
     }
 
-    private applyJump(player: Player) {
+    // One jump from the ground and one more in the air, however much stamina comes
+    // back on the way: otherwise you could stay up for good.
+    private applyJump(player: Player, key: string): boolean {
+        let jumped = false;
+        if (player.onSurface) this.airJumped.delete(key);
         if (player.space && player.onSurface && player.alive) {
             player.yVelocity = -Constants.JUMPSPEED;
             player.space = false;
+            jumped = true;
         }
         if (
             player.space &&
-            player.y != Constants.PLATFORMHEIGHT &&
+            !jumped &&
+            !player.onSurface &&
+            !this.airJumped.has(key) &&
             player.boostCooldown + Constants.BOOSTCOST <= 100 &&
             player.alive
         ) {
             player.yVelocity = -Constants.JUMPSPEED;
             player.boostCooldown += Constants.BOOSTCOST;
+            this.airJumped.add(key);
+            jumped = true;
         }
+        return jumped;
     }
 
-    private applyDriftDecay(player: Player) {
+    private gripOf(player: Player, level: Level) {
+        return player.onSurface ? level.grip : 1;
+    }
+
+    private applyDriftDecay(player: Player, level: Level) {
+        if (player.sliding) return;
         if (!player.right && !player.left) {
             const sign = Math.sign(player.xVelocity);
             const magnitude = Math.abs(player.xVelocity);
             const decel =
-                player.type === "ball" ? Constants.BALLACCELERATION : Constants.ACCELERATION;
+                player.type === "ball"
+                    ? Constants.BALLACCELERATION
+                    : Constants.ACCELERATION * this.gripOf(player, level) ** 2;
             player.xVelocity = Math.max(0, magnitude - decel) * sign;
         }
+    }
+
+    // Slopes pull sliders downhill, past running speed; on the flat they coast.
+    private applySlide(player: Player, slope: number, level: Level, messages: any[]) {
+        const before = player.xVelocity;
+        const pull = (Constants.SLIDEACCELERATION * slope) / Math.hypot(1, slope);
+        const speed = Math.abs(slope) < SLIPPERY ? before * Constants.SLIDEFRICTION ** level.grip : before + pull;
+        player.xVelocity = this.slideSpeed(player, before, speed, messages);
+    }
+
+    private slideSpeed(player: Player, before: number, speed: number, messages: any[]) {
+        if (Math.abs(before) <= Constants.TERMINAL && Math.abs(speed) > Constants.TERMINAL) {
+            messages.push(["boost", { name: player.name, direction: speed > 0 ? "right" : "left" }]);
+        }
+        return Math.max(-Constants.SLIDESPEED, Math.min(speed, Constants.SLIDESPEED));
     }
 
     // ---------- body lifecycle -----------
@@ -413,6 +538,11 @@ class Physics {
         this.playerBodies.delete(key);
         this.playerKeys.delete(body);
         this.wasOnSurface.delete(key);
+        this.footing.delete(key);
+        this.ramp.delete(key);
+        this.slid.delete(key);
+        this.pounding.delete(key);
+        this.airJumped.delete(key);
     }
 
     // ---------- platforms -----------
@@ -427,15 +557,25 @@ class Physics {
         this.playerBodies.clear();
         this.playerKeys.clear();
         this.wasOnSurface.clear();
+        this.footing.clear();
+        this.ramp.clear();
+        this.slid.clear();
+        this.pounding.clear();
+        this.airJumped.clear();
         this.levelRef = level;
-        this.engine.gravity.y = Constants.VERTICALACCELERATION * (level.gravity || 1);
-        level.platforms.forEach((p) => this.upsertPlatformBody(p));
     }
 
     private syncPlatformDurability(level: Level) {
         // Update gravity in case level.gravity changes mid-life.
         this.engine.gravity.y = Constants.VERTICALACCELERATION * (level.gravity || 1);
-        level.platforms.forEach((p) => this.upsertPlatformBody(p));
+        this.slopes = [];
+        level.platforms.forEach((p) => {
+            if (p instanceof Slope) {
+                if (p.durability > 0) this.slopes.push(p);
+            } else {
+                this.upsertPlatformBody(p);
+            }
+        });
     }
 
     private upsertPlatformBody(platform: Shape) {
@@ -443,7 +583,6 @@ class Physics {
             !NON_COLLIDING_TYPES.has(platform.type) && platform.durability > 0;
         const existing = this.platformBodies.get(platform);
         if (collidable && !existing) {
-            let body: Matter.Body;
             const opts: Matter.IBodyDefinition = {
                 isStatic: true,
                 friction: 0,
@@ -454,20 +593,13 @@ class Physics {
                     mask: CATEGORY_PLAYER,
                 },
             };
-            if (platform instanceof Slope) {
-                const verts = platform.vertices();
-                const cx = (verts[0].x + verts[1].x + verts[2].x) / 3;
-                const cy = (verts[0].y + verts[1].y + verts[2].y) / 3;
-                body = Matter.Bodies.fromVertices(cx, cy, [verts], opts);
-            } else {
-                body = Matter.Bodies.rectangle(
-                    platform.leftX() + platform.width / 2,
-                    platform.topY() + platform.height / 2,
-                    platform.width,
-                    platform.height,
-                    opts
-                );
-            }
+            const body = Matter.Bodies.rectangle(
+                platform.leftX() + platform.width / 2,
+                platform.topY() + platform.height / 2,
+                platform.width,
+                platform.height,
+                opts
+            );
             this.platformBodies.set(platform, body);
             this.bodyToPlatform.set(body.id, platform);
             Matter.World.add(this.world, body);
@@ -511,9 +643,7 @@ class Physics {
         return out;
     }
 
-    // Classify the contact using Matter's narrow-phase normal — works for both
-    // axis-aligned rectangles and arbitrary polygons (slopes). The threshold of
-    // 0.5 on |normal.y| means anything up to a ~60° slope counts as a floor.
+    // Classify the contact using Matter's narrow-phase normal.
     private classifyContact(
         pair: Matter.Pair,
         playerBody: Matter.Body,
@@ -587,7 +717,7 @@ class Physics {
                         });
                     }
                 } else if (isNewContact) {
-                    // Slope/ball: trust Matter's solver, just emit the message.
+                    // Ball: trust Matter's solver, just emit the message.
                     messages.push([
                         "hitWall",
                         {
@@ -678,6 +808,14 @@ class Physics {
                 // fire the gameMode hook, with player.yVelocity temporarily set
                 // to the pre-impact speed so Spleef's hard-landing branch works.
                 const preYVel = pre ? pre.yVel : body.velocity.y;
+                // Fast landings take the solver a few frames to push back out.
+                const depth = body.position.y + halfH - platform.topY();
+                if (!isBall && depth > TOUCHING && pre && pre.y + halfH <= platform.topY() + TOUCHING) {
+                    Matter.Body.setPosition(body, {
+                        x: body.position.x,
+                        y: platform.topY() - halfH,
+                    });
+                }
                 onSurfaceNow.set(key, true);
                 if (!landingPlatforms.has(key)) landingPlatforms.set(key, platform);
                 player.yVelocity = preYVel;
@@ -702,6 +840,170 @@ class Physics {
         }
     }
 
+    // ---------- slopes -----------
+
+    // Matter treats every slope as a separate polygon: runners trip over the
+    // joints between segments, and fast landings end up inside the hill. So feet
+    // are placed on the surface here instead, comparing where the player was
+    // before the step (pre) with where Matter has moved them to.
+    //
+    // Slopes hold players up from above and stop them at the tall end. From
+    // underneath they can be jumped through.
+    private resolveSlopes(
+        player: Player,
+        key: string,
+        body: Matter.Body,
+        pre: { x: number; y: number; xVel: number; yVel: number; speed: number },
+        rising: boolean,
+        gameMode: GameMode,
+        messages: any[],
+        onSurfaceNow: Map<string, boolean>
+    ) {
+        const halfW = player.width / 2;
+        const halfH = player.height / 2;
+        const lastFooting = this.footing.get(key);
+        const ramp = this.ramp.get(key);
+        this.footing.delete(key);
+        this.ramp.delete(key);
+        if (!this.slopes.length) return;
+
+        const before = pre.y + halfH;
+        const travelled = Math.abs(body.position.x - pre.x);
+        let ground = Infinity;
+        let footing: Slope | null = null;
+        this.slopes.forEach((slope) => {
+            const x = body.position.x;
+            if (!isOver(slope, x, halfW)) return;
+            if (isOver(slope, pre.x, halfW)) {
+                if (before > surfaceUnder(slope, pre.x, halfW) + TOUCHING) return;
+            } else {
+                const fromLeft = pre.x < x;
+                // Moving fast up a hillside or over its peak, the feet are still a
+                // little below where the next segment starts.
+                const allowance = travelled * STEEPEST + TOUCHING;
+                if (fromLeft === (slope.direction === "up-right")) {
+                    if (before > slopeBottom(slope) + allowance) return;
+                } else if (before > slopeTop(slope) + allowance) {
+                    if (before - player.height < slopeBottom(slope))
+                        this.hitTallEnd(player, body, slope, fromLeft, pre.speed, messages);
+                    return;
+                }
+            }
+            const surface = surfaceUnder(slope, x, halfW);
+            if (surface < ground) {
+                ground = surface;
+                footing = slope;
+            }
+        });
+
+        // Running off a slope onto flat ground.
+        if (lastFooting !== undefined && !rising) {
+            this.platformBodies.forEach((_, platform) => {
+                if (platform.type === "border" || !isOver(platform, body.position.x, halfW)) return;
+                if (platform.y < before - TOUCHING - travelled * STEEPEST || platform.y >= ground) return;
+                ground = platform.y;
+                footing = null;
+            });
+        }
+
+        const feet = body.position.y + halfH;
+        const wasGrounded = !!this.wasOnSurface.get(key) && !rising;
+        // Bouncing off a wall covers little ground at full speed, so go by either.
+        const reach = wasGrounded
+            ? Math.max(travelled, Math.abs(pre.xVel)) * STEEPEST + Math.max(0, -pre.yVel) + TOUCHING
+            : 0;
+        if (ground === Infinity || feet + reach < ground) {
+            // Ran off the top of a ramp: fly on in the same direction.
+            if (wasGrounded && ramp !== undefined && !onSurfaceNow.get(key)) {
+                const climb = (-body.velocity.x * ramp) / Math.hypot(1, ramp);
+                if (climb > 0)
+                    Matter.Body.setVelocity(body, {
+                        x: body.velocity.x,
+                        y: -Math.min(climb, Constants.LAUNCHSPEED),
+                    });
+            }
+            if (lastFooting !== undefined) this.restoreSpeed(player, body, lastFooting);
+            return;
+        }
+
+        const slope = footing as Slope | null;
+        Matter.Body.setPosition(body, { x: body.position.x, y: ground - halfH });
+        if (lastFooting !== undefined) this.restoreSpeed(player, body, lastFooting);
+        const bounce =
+            player.type === "ball" && pre.yVel > TOUCHING ? -pre.yVel * Constants.WALLDAMPING : 0;
+        Matter.Body.setVelocity(body, { x: body.velocity.x, y: bounce });
+        if (slope) {
+            // On the peak itself the ground is level.
+            const upRight = slope.direction === "up-right";
+            const corner = body.position.x + (upRight ? halfW : -halfW);
+            const onPeak = upRight ? corner > slope.x + slope.width : corner < slope.x;
+            this.footing.set(key, onPeak ? 0 : gradient(slope));
+            this.ramp.set(key, gradient(slope));
+            // Coming down on a hillside turns the speed of the fall into speed
+            // along it.
+            const diving = player.down || this.pounding.has(key);
+            if (diving && !onPeak && !bounce && !this.wasOnSurface.get(key)) {
+                const along = (pre.xVel + pre.yVel * gradient(slope)) / Math.hypot(1, gradient(slope));
+                Matter.Body.setVelocity(body, {
+                    x: this.slideSpeed(player, pre.xVel, along, messages),
+                    y: 0,
+                });
+            }
+        }
+        if (onSurfaceNow.get(key)) return;
+        onSurfaceNow.set(key, true);
+        if (!slope) return;
+        player.yVelocity = pre.yVel;
+        gameMode.onLanding(slope, player);
+        if (!this.wasOnSurface.get(key)) {
+            messages.push([
+                "hitWall",
+                {
+                    hitType: "floor",
+                    location: { x: body.position.x - halfW, y: ground },
+                    speed: pre.speed,
+                    size: { width: player.width, height: player.height },
+                },
+            ]);
+        }
+    }
+
+    // Undo the shortening of x movement on a slope, unless something was hit.
+    private restoreSpeed(player: Player, body: Matter.Body, slope: number) {
+        if (player.ducked) return;
+        const shortened = player.xVelocity / Math.hypot(1, slope);
+        if (Math.abs(body.velocity.x - shortened) > 0.01) return;
+        Matter.Body.setVelocity(body, { x: player.xVelocity, y: body.velocity.y });
+    }
+
+    private hitTallEnd(
+        player: Player,
+        body: Matter.Body,
+        slope: Slope,
+        fromLeft: boolean,
+        speed: number,
+        messages: any[]
+    ) {
+        const halfW = player.width / 2;
+        Matter.Body.setPosition(body, {
+            x: fromLeft ? slope.x - halfW : slope.x + slope.width + halfW,
+            y: body.position.y,
+        });
+        Matter.Body.setVelocity(body, {
+            x: -body.velocity.x * Constants.WALLDAMPING,
+            y: body.velocity.y,
+        });
+        messages.push([
+            "hitWall",
+            {
+                hitType: fromLeft ? "rightWall" : "leftWall",
+                location: { x: body.position.x - halfW, y: body.position.y + player.height / 2 },
+                speed,
+                size: { width: player.width, height: player.height },
+            },
+        ]);
+    }
+
     // ---------- player-vs-player (preserved logic) -----------
 
     private calculatePlayerCollisions(
@@ -716,7 +1018,7 @@ class Physics {
                 .forEach((otherPlayer) => {
                     if (
                         player.isCollision(otherPlayer) &&
-                        this.isDamaged(player, otherPlayer)
+                        (!gameMode.crouchProtects || this.isDamaged(player, otherPlayer))
                     ) {
                         const clientSpeed = player.speed();
                         const otherClientSpeed = otherPlayer.speed();
@@ -799,6 +1101,8 @@ class Physics {
                                 otherPlayer.yVelocity,
                                 Constants.JUMPSPEED
                             );
+                            // Bouncing off someone's head is as good as landing.
+                            if (otherPlayer.yVelocity > 0) this.airJumped.delete(this.keyOf(otherPlayer));
                             player.newYVelocity =
                                 otherPlayer.yVelocity +
                                 Constants.SHUNTSPEED * Math.sign(otherPlayer.yVelocity);
@@ -849,6 +1153,10 @@ class Physics {
                     });
             }
         });
+    }
+
+    private keyOf(player: Player) {
+        return player.clientId || player.sessionId || player.name;
     }
 
     private isDamaged(p1: Player, p2: Player) {

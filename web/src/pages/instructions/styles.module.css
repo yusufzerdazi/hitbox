@@ -1,40 +1,16 @@
-.controlsContainer {
-    width: 100%;
-    height: 100%;
-    left: 0;
-    right: 0;
-    top: 0;
-    margin: 0px auto;
-    position: absolute;
-    background-color: black;
-    opacity: 0.8;
+.title {
+    margin: 0 0 var(--space-2);
+    font-size: 32px;
+}
+
+.description {
+    margin: 0 0 var(--space-5);
+    font-size: 18px;
+    line-height: 1.5;
 }
 
 .controls {
-    max-width: 960px;
-    left: 0;
-    right: 0;
-    margin: auto;
-}
-
-.infoImage {
-    max-width: 500px;
-}
-
-.controlsImage {
-    max-width: 650px;
-}
-
-h1 {
-    color: white;
-    font-size: x-large;
-}
-
-p {
-    color: white;
-    font-size: small;
-}
-
-table {
-    font-size: small;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-5);
 }

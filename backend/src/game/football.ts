@@ -1,3 +1,4 @@
+import FootballAi from '../players/ai/footballAi';
 import GameMode from './gameMode';
 import Levels from '../level/levels';
 import Ball from '../players/ball';
@@ -15,7 +16,6 @@ class Football extends GameMode {
     constructor(roomRef: Room<HitboxRoomState>){
         super(roomRef);
         this.damageEnabled = true;
-        this.possibleLevels = [Levels.LongIsland];
         this.roomRef.state.level = this.getLevel();
         
         this.finished = false;
@@ -30,6 +30,14 @@ class Football extends GameMode {
             team1: 0,
             team2: 0
         }
+    }
+
+    makeAi(colour: string, name: string){
+        return new FootballAi(colour, name);
+    }
+
+    static levels(){
+        return [Levels.LongIsland];
     }
 
     setModeSpecificPlayers() {

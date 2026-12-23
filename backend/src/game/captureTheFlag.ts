@@ -1,3 +1,4 @@
+import FlagAi from '../players/ai/flagAi';
 import GameMode from './gameMode';
 import Levels from '../level/levels';
 import Flag from '../players/flag';
@@ -18,7 +19,6 @@ class CaptureTheFlag extends GameMode {
     constructor(roomRef: Room<HitboxRoomState>){
         super(roomRef);
         this.damageEnabled = true;
-        this.possibleLevels = [Levels.LongIsland, Levels.Mountain];
         this.roomRef.state.level = this.getLevel();
 
         this.finished = false;
@@ -33,6 +33,14 @@ class CaptureTheFlag extends GameMode {
 
         this.setModeSpecificPlayers();
         this.allocateTeams();
+    }
+
+    makeAi(colour: string, name: string){
+        return new FlagAi(colour, name);
+    }
+
+    static levels(){
+        return [Levels.LongIsland, Levels.Mountain, Levels.Valley];
     }
 
     setModeSpecificPlayers() {

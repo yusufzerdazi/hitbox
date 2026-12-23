@@ -21,25 +21,6 @@ class Slope extends Shape {
         super(x, y, width, height, type, colour);
         this.direction = direction;
     }
-
-    vertices(): { x: number; y: number }[] {
-        const left = this.x;
-        const right = this.x + this.width;
-        const top = this.y;
-        const bottom = this.y + this.height;
-        if (this.direction === "up-right") {
-            return [
-                { x: left, y: bottom },
-                { x: right, y: bottom },
-                { x: right, y: top },
-            ];
-        }
-        return [
-            { x: left, y: bottom },
-            { x: right, y: bottom },
-            { x: left, y: top },
-        ];
-    }
 }
 
 export default Slope;

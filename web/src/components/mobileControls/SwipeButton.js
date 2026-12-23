@@ -7,6 +7,9 @@ const SwipeButton = ({ onSwipe, onPress, onRelease, size = 80 }) => {
     const [startPosition, setStartPosition] = useState({ x: 0, y: 0 });
     const [currentDirection, setCurrentDirection] = useState(null);
     const buttonRef = useRef(null);
+    // The finger on this control; others may be using the rest of the screen.
+    const touchId = useRef(null);
+    const ownTouch = (e) => Array.from(e.changedTouches).find(t => t.identifier === touchId.current);
 
     const SWIPE_THRESHOLD = 30; // Minimum distance for swipe detection
     const DIRECTIONS = {
@@ -66,21 +69,19 @@ const SwipeButton = ({ onSwipe, onPress, onRelease, size = 80 }) => {
     // Touch events
     const handleTouchStart = (e) => {
         e.preventDefault();
-        if (e.touches.length === 1) {
-            const touch = e.touches[0];
-            handleStart(touch.clientX, touch.clientY);
-        }
+        const touch = e.changedTouches[0];
+        touchId.current = touch.identifier;
+        handleStart(touch.clientX, touch.clientY);
     };
 
     const handleTouchMove = (e) => {
         e.preventDefault();
-        if (e.touches.length === 1) {
-            const touch = e.touches[0];
-            handleMove(touch.clientX, touch.clientY);
-        }
+        const touch = ownTouch(e);
+        if (touch) handleMove(touch.clientX, touch.clientY);
     };
 
     const handleTouchEnd = (e) => {
+        if (!ownTouch(e)) return;
         e.preventDefault();
         handleEnd();
     };
@@ -107,6 +108,7 @@ const SwipeButton = ({ onSwipe, onPress, onRelease, size = 80 }) => {
             document.addEventListener('mouseup', handleMouseUp);
             document.addEventListener('touchmove', handleTouchMove, { passive: false });
             document.addEventListener('touchend', handleTouchEnd, { passive: false });
+            document.addEventListener('touchcancel', handleTouchEnd, { passive: false });
         }
 
         return () => {
@@ -114,6 +116,7 @@ const SwipeButton = ({ onSwipe, onPress, onRelease, size = 80 }) => {
             document.removeEventListener('mouseup', handleMouseUp);
             document.removeEventListener('touchmove', handleTouchMove);
             document.removeEventListener('touchend', handleTouchEnd);
+            document.removeEventListener('touchcancel', handleTouchEnd);
         };
     }, [isPressed]);
 

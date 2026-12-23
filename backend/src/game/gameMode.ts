@@ -1,5 +1,5 @@
-import SimpleAi from '../players/simpleAi';
-import CleverAi from '../players/cleverAi';
+import FighterAi from '../players/ai/fighterAi';
+import Routes from '../players/ai/routes';
 import Player from '../players/player';
 import Levels from '../level/levels';
 import Level from '../level/level';
@@ -7,6 +7,7 @@ import Constants from '../constants';
 import Utils from '../utils';
 import { Room } from "colyseus";
 import { HitboxRoomState } from "../rooms/schema/HitboxRoomState";
+import { GameRoom } from "../rooms/gameRoom";
 import EndStatus from '../ranking/endStatus';
 import Square from '../level/square';
 import Shape from '../level/shape';
@@ -25,25 +26,43 @@ class GameMode {
     subtitle: string;
     roomRef: Room<HitboxRoomState>;
     teamBased: boolean;
+    crouchProtects: boolean = true;
 
     constructor(roomRef: Room<HitboxRoomState>) {
         this.state = state.STARTING;
-        this.possibleLevels = [Levels.Space, Levels.Complex, Levels.Towers, Levels.Island, Levels.Maze, Levels.Hills, Levels.Halfpipe, Levels.Pyramid];
+        this.possibleLevels = this.mode.levels(roomRef?.state?.players.size);
         this.roomRef = roomRef;
     }
 
+    // Every map this mode can be played on with so many players.
+    static levels(players: number = 0): (() => Level)[] {
+        return [
+            Levels.Space, Levels.Asteroids, Levels.Complex, Levels.Towers, Levels.Island, Levels.Maze, Levels.Hills,
+            Levels.Halfpipe, Levels.Pyramid, Levels.Canyon, Levels.Ramps, Levels.Summit, Levels.SkatePark, Levels.SkyIslands,
+            Levels.Volcano, Levels.SkiSlope, Levels.Icebergs, Levels.Rollercoaster, Levels.Colosseum, Levels.Spire
+        ];
+    }
+
+    private get mode(){
+        return this.constructor as typeof GameMode;
+    }
+
     getLevel(){
-        var matchingLevels = this.possibleLevels.filter(l => l.name.toLowerCase() == this.roomRef.state?.map?.toLowerCase());
+        var matchingLevels = this.mode.levels().filter(l => l.name.toLowerCase() == this.roomRef.state?.map?.toLowerCase());
         matchingLevels = matchingLevels.length > 0 ? matchingLevels : this.possibleLevels;
-        return matchingLevels[Math.floor(matchingLevels.length * Math.random())]();
+        return (this.roomRef as GameRoom).game.recentMaps.pick(matchingLevels)();
+    }
+
+    // Computer players know how to play each mode.
+    makeAi(colour: string, name: string): Player {
+        return new FighterAi(colour, name);
     }
 
     setModeSpecificPlayers() {
+        Routes.learn(this.roomRef.state.level);
         this.roomRef.state.players.forEach((player, clientId) => {
-            if(player.ai){
-                var newAI = Math.random() > 0.5 ? 
-                    new SimpleAi(player.colour, player.name) :
-                    new CleverAi(player.colour, player.name)
+            if(player.ai && !player.type){
+                var newAI = this.makeAi(player.colour, player.name);
                 newAI.score = player.score;
                 newAI.clientId = player.clientId;
                 this.roomRef.state.players.set(clientId, newAI);
@@ -52,9 +71,7 @@ class GameMode {
     }
 
     addAiPlayer(){
-        var newAI = Math.random() > 1 ? 
-            new SimpleAi(Utils.randomColor(),Utils.generateName()) :
-            new CleverAi(Utils.randomColor(), Utils.generateName())
+        var newAI = this.makeAi(Utils.randomColor(), Utils.generateName());
         newAI.clientId = Utils.uuidv4();
         this.roomRef.state.players.set(newAI.clientId, newAI);
         this.onPlayerJoin();

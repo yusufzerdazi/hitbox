@@ -1,17 +1,47 @@
+/* Loaded last, because Bootstrap defines --red, --yellow, --blue and --green too.
+   Design tokens. Colours follow PALETTE in components/gameCanvas/constants.js.
+   Anything raised has a solid bottom edge (--depth) in its -dark colour. */
+:root {
+  --ink: #1c1c28;
+  --ink-raised: #343447;
+  --ink-soft: #5b5869;
+  --cream: #fff8e7;
+  --cream-sunk: #f0e4c6;
+  --cream-dark: #d3c19a;
+  --sky: #6db3ff;
+  --sky-dark: #3b7fcf;
+  --yellow: #ffd23f;
+  --yellow-dark: #cf9400;
+  --green: #4fd15a;
+  --green-dark: #2a8f40;
+  --red: #ff4b4b;
+  --red-dark: #b92634;
+  --blue: #4b6bff;
+  --blue-dark: #2b3fb0;
+
+  --depth-sm: 3px;
+  --depth: 5px;
+  --depth-lg: 8px;
+  --cast: rgba(28, 28, 40, 0.25);
+
+  --radius-sm: 5px;
+  --radius: 9px;
+  --radius-lg: 16px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 18px;
+  --space-5: 28px;
+
+  --font: 'UnitBlock', 'Courier New', Menlo, Consolas, monospace;
+}
+
 body {
-  text-align: center;
-  margin: 20px;
-  font-family: Roboto;
-  font-weight: bold;
-}
-
-.options {
-  position: absolute;
-  top: 0;
-  right: 0;
-  z-index: 3; /* Above loading overlay */
-}
-
-canvas {
-  z-index: 1; /* Below everything */
+  margin: 0;
+  background-color: var(--sky);
+  color: var(--ink);
+  font-family: var(--font);
+  /* UnitBlock has a single weight and turns to mush when emboldened. */
+  font-synthesis: none;
 }

@@ -32,7 +32,6 @@
     "@types/debug": "^4.1.8",
     "@types/matter-js": "^0.20.2",
     "bisonjs": "^2.0.2",
-    "cannon-es": "^0.20.0",
     "colyseus": "^0.15.15",
     "cors": "^2.8.5",
     "elo-rating": "^1.0.1",

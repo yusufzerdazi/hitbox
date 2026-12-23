@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import styles from './mobileControls.module.css';
+import { ArrowUp } from '../hud/icons';
 
 const JumpButton = ({ onJump, onJumpEnd, size = 80 }) => {
     const [isPressed, setIsPressed] = useState(false);
@@ -45,10 +46,11 @@ const JumpButton = ({ onJump, onJumpEnd, size = 80 }) => {
             }}
             onTouchStart={handleTouchStart}
             onTouchEnd={handleTouchEnd}
+            onTouchCancel={handleTouchEnd}
             onMouseDown={handleMouseDown}
             onMouseUp={handleMouseUp}
         >
-            <span className={styles.jumpIcon}>↗</span>
+            <ArrowUp className={styles.jumpIcon} />
             <span className={styles.jumpText}>JUMP</span>
         </div>
     );

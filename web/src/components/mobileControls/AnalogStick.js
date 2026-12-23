@@ -1,12 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react';
-import Utils from '../../utils';
 import styles from './mobileControls.module.css';
 
 const AnalogStick = ({ onMove, size = 120, knobSize = 40 }) => {
     const [isDragging, setIsDragging] = useState(false);
     const [position, setPosition] = useState({ x: 0, y: 0 });
     const stickRef = useRef(null);
-    const animationFrameRef = useRef(null);
+    // The finger on this control; others may be using the rest of the screen.
+    const touchId = useRef(null);
+    const ownTouch = (e) => Array.from(e.changedTouches).find(t => t.identifier === touchId.current);
 
     const maxRadius = (size - knobSize) / 2;
 
@@ -63,21 +64,19 @@ const AnalogStick = ({ onMove, size = 120, knobSize = 40 }) => {
     // Touch events
     const handleTouchStart = (e) => {
         e.preventDefault();
-        if (e.touches.length === 1) {
-            const touch = e.touches[0];
-            handleStart(touch.clientX, touch.clientY);
-        }
+        const touch = e.changedTouches[0];
+        touchId.current = touch.identifier;
+        handleStart(touch.clientX, touch.clientY);
     };
 
     const handleTouchMove = (e) => {
         e.preventDefault();
-        if (e.touches.length === 1) {
-            const touch = e.touches[0];
-            handleMove(touch.clientX, touch.clientY);
-        }
+        const touch = ownTouch(e);
+        if (touch) handleMove(touch.clientX, touch.clientY);
     };
 
     const handleTouchEnd = (e) => {
+        if (!ownTouch(e)) return;
         e.preventDefault();
         handleEnd();
     };
@@ -104,6 +103,7 @@ const AnalogStick = ({ onMove, size = 120, knobSize = 40 }) => {
             document.addEventListener('mouseup', handleMouseUp);
             document.addEventListener('touchmove', handleTouchMove, { passive: false });
             document.addEventListener('touchend', handleTouchEnd, { passive: false });
+            document.addEventListener('touchcancel', handleTouchEnd, { passive: false });
         }
 
         return () => {
@@ -111,6 +111,7 @@ const AnalogStick = ({ onMove, size = 120, knobSize = 40 }) => {
             document.removeEventListener('mouseup', handleMouseUp);
             document.removeEventListener('touchmove', handleTouchMove);
             document.removeEventListener('touchend', handleTouchEnd);
+            document.removeEventListener('touchcancel', handleTouchEnd);
         };
     }, [isDragging]);
 

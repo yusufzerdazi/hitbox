@@ -34,4 +34,6 @@ jobs:
       uses: azure/CLI@v1
       with:
         inlineScript: |
-          az storage blob service-properties update --account-name hitbox --static-website --404-document error.html --index-document index.html
+          # SPA fallback: unknown paths (e.g. /leaderboard) must serve index.html so
+          # React Router can handle the route client-side.
+          az storage blob service-properties update --account-name hitbox --static-website --404-document index.html --index-document index.html

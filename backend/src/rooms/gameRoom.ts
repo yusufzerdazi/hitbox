@@ -4,6 +4,7 @@ import Utils from '../utils';
 import { HitboxRoomState } from "./schema/HitboxRoomState";
 import { matchMaker } from "colyseus";
 import Game from '../game';
+import Cycle from '../game/cycle';
 import https from 'https';
 
 import { PlayFabServer } from 'playfab-sdk';
@@ -47,6 +48,11 @@ export class GameRoom extends Room<HitboxRoomState> {
                     this.game.gameModes = [g];
                 }
             });
+        }
+        // ?cycle plays through every mode and map; ?cycle=12 starts from the 12th.
+        if(options.cycle != null && !['false', '0'].includes(options.cycle)){
+            const first = parseInt(options.cycle, 10);
+            this.game.cycle = new Cycle(this.game.gameModes, options.map, first > 0 ? first : 1);
         }
         // Initialize the game mode before managing AI players
         this.game.initializeGameMode(this);
