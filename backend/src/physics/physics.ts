@@ -2,6 +2,7 @@ import Matter from "matter-js";
 
 import GameMode from "../game/gameMode";
 import Level from "../level/level";
+import Ball from "../players/ball";
 import Player from "../players/player";
 import PlayerTypes from "../players/playerTypes";
 import Shape from "../level/shape";
@@ -9,6 +10,7 @@ import Square from "../level/square";
 import Slope from "../level/slope";
 import Constants from "../constants";
 import Utils from "../utils";
+import { Kicker, roll } from "./rolling";
 
 const NON_COLLIDING_TYPES = new Set([
     "trunk",
@@ -45,6 +47,8 @@ const STEEPEST = 1.5;
 // has run out onto the flat ends in a crouch.
 const SLIPPERY = 0.1;
 const SLIDE_OVER = 5;
+// How fast the football has to hit something for it to be heard.
+const THUD = 3;
 
 const slopeTop = (slope: Slope) => slope.y;
 const slopeBottom = (slope: Slope) => slope.y + slope.height;
@@ -112,6 +116,7 @@ class Physics {
             const key = playerKey(player);
             if (!key) return;
             liveKeys.add(key);
+            if (player instanceof Ball) return;
 
             const skipBody =
                 !player.alive || !!player.attachedToPlayer || player.health === 0;
@@ -192,7 +197,7 @@ class Physics {
             // they only caught the corner. Without this a fast fall onto a ledge,
             // or a run across two platforms side by side, reads as hitting a wall.
             const feet = pre ? pre.y + player.height / 2 : Infinity;
-            if (hit !== "floor" && player.type !== "ball" && feet <= platform.topY() + TOUCHING) {
+            if (hit !== "floor" && feet <= platform.topY() + TOUCHING) {
                 hit = "floor";
                 Matter.Body.setVelocity(body, { x: pre.xVel, y: 0 });
             }
@@ -266,12 +271,9 @@ class Physics {
             player.y = host.y - 100 * host.attachedPlayers;
         });
 
-        // Angular velocity decay (affects ball spin etc.).
         players.forEach((player) => {
-            if (player.angularVelocity) {
-                player.angle = (player.angle || 0) + player.angularVelocity;
-                player.angularVelocity = player.angularVelocity * 0.99;
-            }
+            if (player instanceof Ball && player.alive && player.health > 0)
+                this.rollBall(player, players, preStep, level, gameMode, messages);
         });
 
         // Player-vs-player collisions reuse the original AABB/shunt/damage rules.
@@ -452,10 +454,7 @@ class Physics {
         if (!player.right && !player.left) {
             const sign = Math.sign(player.xVelocity);
             const magnitude = Math.abs(player.xVelocity);
-            const decel =
-                player.type === "ball"
-                    ? Constants.BALLACCELERATION
-                    : Constants.ACCELERATION * this.gripOf(player, level) ** 2;
+            const decel = Constants.ACCELERATION * this.gripOf(player, level) ** 2;
             player.xVelocity = Math.max(0, magnitude - decel) * sign;
         }
     }
@@ -494,18 +493,17 @@ class Physics {
             if (existingW === desiredW && existingH === desiredH) {
                 return existing;
             }
-            // Size changed (e.g. ball width); rebuild the body.
+            // Size changed; rebuild the body.
             this.removeBody(key);
         }
         const center = this.bodyCenterForPlayer(player);
-        const isBall = player.type === "ball";
         const body = Matter.Bodies.rectangle(center.x, center.y, desiredW, desiredH, {
             inertia: Infinity,
             inverseInertia: 0,
             friction: 0,
             frictionStatic: 0,
             frictionAir: 0,
-            restitution: isBall ? Constants.WALLDAMPING : 0,
+            restitution: 0,
             collisionFilter: {
                 category: CATEGORY_PLAYER,
                 mask: CATEGORY_PLATFORM,
@@ -662,13 +660,11 @@ class Physics {
         landingPlatforms: Map<string, Shape>
     ) {
         const key = player.clientId || player.sessionId || player.name;
-        const isBall = player.type === "ball";
         const halfW = player.width / 2;
         const halfH = player.height / 2;
-        // Ball restitution = WALLDAMPING handles its bounce naturally; only
-        // axis-aligned rectangles trigger the custom snap-and-flip used to
-        // match the original physics' frame timing on wall hits.
-        const customWallBounce = platform instanceof Square && !isBall;
+        // Axis-aligned rectangles trigger the custom snap-and-flip used to match
+        // the original physics' frame timing on wall hits.
+        const customWallBounce = platform instanceof Square;
         switch (hitType) {
             case "leftWall": {
                 if (customWallBounce) {
@@ -703,7 +699,6 @@ class Physics {
                         });
                     }
                 } else if (isNewContact) {
-                    // Ball: trust Matter's solver, just emit the message.
                     messages.push([
                         "hitWall",
                         {
@@ -768,8 +763,6 @@ class Physics {
                 break;
             }
             case "ceiling": {
-                // Force vy=0 even for the ball — original ceiling code zeroes it
-                // for every type, regardless of restitution.
                 Matter.Body.setVelocity(body, { x: body.velocity.x, y: 0 });
                 if (isNewContact) {
                     messages.push([
@@ -789,14 +782,13 @@ class Physics {
             }
             case "floor": {
                 // Matter's solver already snapped position and resolved velocity
-                // (vy=0 with restitution=0 for non-ball, or -WALLDAMPING*vy for the
-                // ball with restitution=WALLDAMPING). We only set onSurface and
+                // (vy=0, as restitution=0). We only set onSurface and
                 // fire the gameMode hook, with player.yVelocity temporarily set
                 // to the pre-impact speed so Spleef's hard-landing branch works.
                 const preYVel = pre ? pre.yVel : body.velocity.y;
                 // Fast landings take the solver a few frames to push back out.
                 const depth = body.position.y + halfH - platform.topY();
-                if (!isBall && depth > TOUCHING && pre && pre.y + halfH <= platform.topY() + TOUCHING) {
+                if (depth > TOUCHING && pre && pre.y + halfH <= platform.topY() + TOUCHING) {
                     Matter.Body.setPosition(body, {
                         x: body.position.x,
                         y: platform.topY() - halfH,
@@ -915,9 +907,7 @@ class Physics {
         const slope = footing as Slope | null;
         Matter.Body.setPosition(body, { x: body.position.x, y: ground - halfH });
         if (lastFooting !== undefined) this.restoreSpeed(player, body, lastFooting);
-        const bounce =
-            player.type === "ball" && pre.yVel > TOUCHING ? -pre.yVel * Constants.WALLDAMPING : 0;
-        Matter.Body.setVelocity(body, { x: body.velocity.x, y: bounce });
+        Matter.Body.setVelocity(body, { x: body.velocity.x, y: 0 });
         if (slope) {
             // On the peak itself the ground is level.
             const upRight = slope.direction === "up-right";
@@ -928,7 +918,7 @@ class Physics {
             // Coming down on a hillside turns the speed of the fall into speed
             // along it.
             const diving = player.down || this.pounding.has(key);
-            if (diving && !onPeak && !bounce && !this.wasOnSurface.get(key)) {
+            if (diving && !onPeak && !this.wasOnSurface.get(key)) {
                 const along = (pre.xVel + pre.yVel * gradient(slope)) / Math.hypot(1, gradient(slope));
                 Matter.Body.setVelocity(body, {
                     x: this.slideSpeed(player, pre.xVel, along, messages),
@@ -990,6 +980,66 @@ class Physics {
         ]);
     }
 
+    // ---------- football -----------
+
+    // It goes after everyone has moved, and meets them wherever they were along the way.
+    private rollBall(
+        ball: Ball,
+        players: Player[],
+        preStep: Map<string, { x: number; y: number }>,
+        level: Level,
+        gameMode: GameMode,
+        messages: any[]
+    ) {
+        const round = Ball.round(ball);
+        const near = PlayerTypes.livingPlayers(players).filter((p) => !p.type && !p.attachedToPlayer && p.health > 0);
+        const kickers = near.map((p): Kicker => {
+            const pre = preStep.get(p.clientId || p.sessionId || p.name);
+            return {
+                fromX: pre ? pre.x - p.width / 2 : p.x,
+                fromY: pre ? pre.y + p.height / 2 : p.y,
+                x: p.x,
+                y: p.y,
+                vx: p.xVelocity,
+                vy: p.yVelocity,
+                width: p.width,
+                height: p.height * (p.ducked ? Constants.DUCKEDHEIGHT : 1),
+                grounded: p.onSurface,
+                met: 0,
+                at: null,
+                onTop: false,
+            };
+        });
+        const solid = level.platforms.filter((s) => !NON_COLLIDING_TYPES.has(s.type) && s.durability > 0);
+        const landing = roll(round, solid, this.engine.gravity.y, level.grip, kickers);
+        ball.follow(round);
+        ball.onSurface = !!landing && landing.ny < -0.5;
+        if (landing && landing.speed > THUD) {
+            const { nx, ny } = landing;
+            messages.push([
+                "hitWall",
+                {
+                    hitType: ny < -0.5 ? "floor" : ny > 0.5 ? "ceiling" : nx > 0 ? "leftWall" : "rightWall",
+                    location: { x: ball.x, y: ball.y },
+                    speed: landing.speed,
+                    size: { width: ball.width, height: ball.height },
+                },
+            ]);
+        }
+        kickers.forEach((k, i) => {
+            const player = near[i];
+            player.x = k.x;
+            player.y = k.y;
+            player.xVelocity = k.vx;
+            player.yVelocity = k.vy;
+            // Standing on the ball is as good as standing on the ground.
+            if (k.onTop) player.onSurface = true;
+            if (k.met <= THUD) return;
+            messages.push(["collision", { type: "football", location: k.at, speed: k.met }]);
+            gameMode.onCollision(player, ball, players);
+        });
+    }
+
     // ---------- player-vs-player (preserved logic) -----------
 
     private calculatePlayerCollisions(
@@ -998,9 +1048,10 @@ class Physics {
         messages: any[]
     ) {
         const collisions: Player[][] = [];
-        PlayerTypes.vulnerablePlayers(players).forEach((player) => {
+        // The football has already met everyone, see rollBall().
+        PlayerTypes.vulnerablePlayers(players).filter((p) => p.type !== "ball").forEach((player) => {
             PlayerTypes.movingPlayers(players)
-                .filter((c) => c != player && c.invincibility == 0)
+                .filter((c) => c != player && c.type !== "ball" && c.invincibility == 0)
                 .forEach((otherPlayer) => {
                     if (
                         player.isCollision(otherPlayer) &&
@@ -1013,8 +1064,8 @@ class Physics {
                         if (clientSpeed < otherClientSpeed) {
                             if (
                                 gameMode.damageEnabled &&
-                                !["ball", "flag"].includes(player.type) &&
-                                !["ball", "flag"].includes(otherPlayer.type)
+                                player.type !== "flag" &&
+                                otherPlayer.type !== "flag"
                             ) {
                                 player.health = Math.max(
                                     player.health -
@@ -1147,32 +1198,11 @@ class Physics {
         let type = "player";
         collision.forEach((p) => {
             if (p.orb || p.it || p.type == "flag") type = "box";
-            if (p.type == "ball") type = "football";
         });
         return type;
     }
 
     private getCollisionLocation(collision: Player[]) {
-        const ball = collision.filter((c) => c.type == "ball");
-        const notBall = collision.filter((c) => c.type != "ball");
-        if (ball[0]) {
-            const ballCenter = {
-                x: ball[0].x + Constants.BALLWIDTH / 2,
-                y: ball[0].y - Constants.BALLWIDTH / 2,
-            };
-            const playerCenter = {
-                x: notBall[0].x + Constants.PLAYERWIDTH / 2,
-                y: notBall[0].y - Constants.PLAYERHEIGHT / 2,
-            };
-            const angle = Math.atan2(
-                playerCenter.y - ballCenter.y,
-                playerCenter.x - ballCenter.x
-            );
-            return {
-                x: ballCenter.x + Math.cos(angle) * Constants.BALLWIDTH / 2,
-                y: ballCenter.y + Math.sin(angle) * Constants.BALLWIDTH / 2,
-            };
-        }
         return {
             x: (collision[0].x + collision[1].x + Constants.PLAYERWIDTH) / 2,
             y: (collision[0].y + collision[1].y - Constants.PLAYERHEIGHT) / 2,

@@ -144,10 +144,6 @@ class Player extends Schema {
     }
 
     isCollision(player: Player): boolean {
-        if(player.type == "ball"){
-            return player.isCollision(this);
-        }
-
         var xCollision = Math.abs((this.x + this.xVelocity) - (player.x + player.xVelocity)) <= Constants.PLAYERWIDTH;
         var yCollision = Math.abs((this.y + this.yVelocity) - (player.y + player.yVelocity)) <= Constants.PLAYERHEIGHT;
         var duckedYCollision = (Math.abs((this.y + this.yVelocity) - (player.y + player.yVelocity)) <= Constants.PLAYERHEIGHT * Constants.DUCKEDHEIGHT) ||

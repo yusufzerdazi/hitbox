@@ -3,6 +3,8 @@ import Constants from '../../constants';
 import Level from '../../level/level';
 import Terrain, { Body, Buttons, Nearby } from './terrain';
 import Routes, { Way } from './routes';
+import Ball from '../ball';
+import { roll, touchesBox } from '../../physics/rolling';
 
 const DEAD = 100000;
 const STRANDED = 1500;              // for ending up where there's no way on from
@@ -219,6 +221,14 @@ class Ai extends Player {
         const b = this.terrain.body(player), path: Body[] = [];
         const buttons: Buttons = { steer: player.type ? 0 : Math.sign(player.xVelocity), jump: false, down: player.ducked, boost: 0 };
         const still = player.orb || player.type === "flag";
+        if(player.type === "ball"){
+            const ball = Ball.round(player), shapes = near.boxes.concat(near.ramps as any[]).map(s => s.shape);
+            for(let t = 0; t < AHEAD; t++){
+                roll(ball, shapes, this.terrain.gravity, this.terrain.grip);
+                path.push(Object.assign(copy(b), { x: ball.x - ball.radius, y: ball.y + ball.radius, vx: ball.vx, vy: ball.vy }));
+            }
+            return { player, path, safe: 0 };
+        }
         for(let t = 0; t < AHEAD; t++){
             if(player.type === "breaker"){
                 b.x += b.vx;
@@ -304,8 +314,14 @@ class Ai extends Player {
 
     private meets(me: Body, player: Player, them: Body){
         const dx = me.x + me.vx - them.x - them.vx, dy = me.y + me.vy - them.y - them.vy;
-        if(player.type === "ball") return dx > -Constants.PLAYERWIDTH && dx < them.w && dy > -170 && dy < Constants.PLAYERHEIGHT;
+        if(player.type === "ball") return !!this.strikes(me, them);
         return Math.abs(dx) <= Constants.PLAYERWIDTH && Math.abs(dy) <= Constants.PLAYERHEIGHT * (me.ducked ? Constants.DUCKEDHEIGHT : 1);
+    }
+
+    // Where someone touches the ball.
+    protected strikes(me: Body, ball: Body){
+        const tall = me.h * (me.ducked ? Constants.DUCKEDHEIGHT : 1), radius = ball.w / 2;
+        return touchesBox({ x: ball.x + radius, y: ball.y - radius, vx: 0, vy: 0, spin: 0, radius }, me.x, me.y - tall, me.w, tall);
     }
 
     // The highest ground there's a way to.

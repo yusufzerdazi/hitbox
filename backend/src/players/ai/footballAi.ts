@@ -1,6 +1,7 @@
 import Player from '../player';
 import Ai from './ai';
 import { Body } from './terrain';
+import { KICK } from '../../physics/rolling';
 
 const RUN_UP = 220;                 // how far behind the ball to get before hitting it
 
@@ -30,8 +31,10 @@ class FootballAi extends Ai {
 
     protected touch(other: Player, me: Body, them: Body){
         if(other.type !== "ball") return this.team && other.team === this.team ? 0 : this.fight(other, me, them) * 0.25;
-        // The slower of the two is sent off at the other's speed.
-        const sent = this.way * (Math.abs(me.vx) > Math.abs(them.vx) ? me.vx : them.vx);
+        // It goes off the way they're facing it, by how fast they meet.
+        const at = this.strikes(me, them), meet = (me.vx - them.vx) * at.nx + (me.vy - them.vy) * at.ny;
+        if(meet <= 0) return 0;
+        const sent = this.way * (them.vx + KICK * meet * at.nx);
         return sent > 0 ? 40 + sent * 4 : -60 + sent * 4;
     }
 }

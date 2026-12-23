@@ -1,10 +1,10 @@
 import Player from './player';
 import Constants from '../constants';
 import Level from '../level/level';
+import { Round } from '../physics/rolling';
 
+// The football. Unlike everything else it's round, see physics/rolling.ts.
 class Ball extends Player {
-    angularVelocity: number;
-
     constructor(x: number, y: number){
         super("red", "", x, y, true);
         this.type = "ball";
@@ -15,34 +15,23 @@ class Ball extends Player {
         this.clientId = "ball";
     }
 
-    isCollision(player: Player) {
-        var playerX = player.x + player.xVelocity;
-        var playerY = player.y + player.yVelocity;
-        var playerVertices = [
-            {x: playerX, y: playerY}, 
-            {x: playerX + Constants.PLAYERWIDTH, y: playerY}, 
-            {x: playerX, y: playerY + Constants.PLAYERHEIGHT}, 
-            {x: playerX + Constants.PLAYERWIDTH, y: playerY + Constants.PLAYERHEIGHT}
-        ];
+    static round(p: Player): Round {
+        const radius = p.width / 2;
+        return { x: p.x + radius, y: p.y - radius, vx: p.xVelocity, vy: p.yVelocity, spin: p.angularVelocity || 0, radius };
+    }
 
-        var ballX = this.x + this.xVelocity;
-        var ballY = this.y + this.yVelocity - 100;
-
-        var isCollision = false;
-        playerVertices.forEach(v => {
-            if(v.x >= ballX && v.x <= ballX + Constants.BALLWIDTH && v.y >= ballY && v.y <= ballY + Constants.BALLWIDTH){
-                isCollision = true;
-            }
-        });
-        if(isCollision){
-            this.angularVelocity = 0.5 * (Math.random() - 0.5);
-        }
-        return isCollision;
+    follow(r: Round){
+        this.x = r.x - r.radius;
+        this.y = r.y + r.radius;
+        this.xVelocity = r.vx;
+        this.yVelocity = r.vy;
+        this.angularVelocity = r.spin;
+        this.angle = (this.angle || 0) + r.spin;
     }
 
     respawn(clients: Player[], level: Level){
-        Player.prototype.respawn.call(this, clients, level);
-        this.x = Constants.WIDTH / 2;
+        super.respawn(clients, level);
+        this.x = (Constants.WIDTH - this.width) / 2;
         this.angularVelocity = 0;
     }
 }

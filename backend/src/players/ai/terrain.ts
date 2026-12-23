@@ -98,7 +98,7 @@ export default class Terrain {
     body(p: Player, slid: boolean = false): Body {
         const b = new Body(p);
         b.slid = b.slid || slid;
-        if(b.ground && p.type !== "ball"){
+        if(b.ground){
             let nearest = 4;
             this.ramps.forEach(r => {
                 if(b.x + b.w <= r.x0 || b.x >= r.x1 || r.shape.durability <= 0) return;
