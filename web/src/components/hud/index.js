@@ -153,7 +153,7 @@ class GameHUD extends React.Component {
         const stamina = Math.min(100, Math.max(0, 100 - stats.boostCooldown));
         const me = {
             health: Math.ceil(Math.min(100, Math.max(0, stats.health))),
-            stamina: Math.round(stamina / 5) * 5,       // the bar's transition fills in the steps
+            stamina: Math.floor(stamina / 5) * 5,       // in steps, which the bar smooths; never more than there is
             canBoost: stamina >= BOOST_COST,
             alive: !!stats.alive,
             lives: stats.lives || 0

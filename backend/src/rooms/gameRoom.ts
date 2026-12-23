@@ -1,4 +1,5 @@
 import { Room, Client, generateId, Delayed } from '@colyseus/core';
+import Constants from "../constants";
 import Player from '../players/player';
 import Utils from '../utils';
 import { HitboxRoomState } from "./schema/HitboxRoomState";
@@ -68,8 +69,11 @@ export class GameRoom extends Room<HitboxRoomState> {
         });
 
         this.onMessage('space', (client, request) => {
-            if(this.state.players.get(client.sessionId))
-                this.state.players.get(client.sessionId).space = request;
+            const player = this.state.players.get(client.sessionId);
+            if(!player) return;
+            // The release can arrive before the next tick does, and mustn't undo the press.
+            if(request && !player.space) player.tapped = Constants.TAPLASTS;
+            player.space = request;
         });
 
         this.onMessage('down', (client, request) => {

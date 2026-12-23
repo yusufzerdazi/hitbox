@@ -429,24 +429,18 @@ class Physics {
 
     // Free from the ground; in the air, as often as there's the stamina for it.
     private applyJump(player: Player): boolean {
-        let jumped = false;
-        if (player.space && player.onSurface && player.alive) {
-            player.yVelocity = -Constants.JUMPSPEED;
+        const wanted = player.space || player.tapped > 0;
+        if (player.tapped > 0) player.tapped--;
+        if (!wanted || !player.alive) return false;
+        if (player.onSurface) {
             player.space = false;
-            jumped = true;
-        }
-        if (
-            player.space &&
-            !jumped &&
-            !player.onSurface &&
-            player.boostCooldown + Constants.BOOSTCOST <= 100 &&
-            player.alive
-        ) {
-            player.yVelocity = -Constants.JUMPSPEED;
+        } else {
+            if (player.boostCooldown + Constants.BOOSTCOST > 100) return false;
             player.boostCooldown += Constants.BOOSTCOST;
-            jumped = true;
         }
-        return jumped;
+        player.yVelocity = -Constants.JUMPSPEED;
+        player.tapped = 0;
+        return true;
     }
 
     private gripOf(player: Player, level: Level) {

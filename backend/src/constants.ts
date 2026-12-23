@@ -23,6 +23,7 @@ export default Object.freeze({
     DUCKEDHEIGHT: 1/5,
     MAXPLAYERS: 10,
     BOOSTCOST: 60,
+    TAPLASTS: 8,                // ticks a press of jump waits for the ground or the stamina
     // Stamina that comes back per tick, on the ground and (in full gravity) in the air.
     // Jumping again in mid-air is only limited by stamina, so AIRRECOVERY must stay well
     // under BOOSTCOST * VERTICALACCELERATION / (2 * JUMPSPEED) = 0.6: at that, a jump pays

@@ -26,3 +26,9 @@ npm start
 ## License
 
 MIT
+
+## Deploying
+
+A push to `master` is all it takes. The website is deployed by a GitHub Action, and the
+Raspberry Pi running the game server checks for changes every two minutes with
+`deploy/update.sh`, which builds and restarts it. See `~/.hitbox/update.log` on the Pi.

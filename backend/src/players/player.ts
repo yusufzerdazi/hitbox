@@ -45,6 +45,7 @@ class Player extends Schema {
     @type("boolean") alive: boolean;
     @type("boolean") orb: boolean;
     @type("boolean") it: boolean;
+    tapped: number = 0;         // ticks for which the last press of jump still counts
 
     constructor(colour: string, name: string, x: number, y: number, 
             ai: boolean = false, id: string = null, rank: number = 1000){
@@ -93,6 +94,7 @@ class Player extends Schema {
         this.boostCooldown = 20;
         this.onSurface = false;
         this.it = false;
+        this.tapped = 0;
         this.lives = 0;
         this.team = keepTeam ? this.team : null;
     }
