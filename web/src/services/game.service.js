@@ -348,28 +348,33 @@ class GameService {
         return this;
     }
 
+    // There's no room until it has connected.
+    input(type, value) {
+        if (this.room) this.room.send(type, value);
+    }
+
     jump(enabled = true) {
-        this.room.send('space', enabled);
+        this.input('space', enabled);
     }
 
     boostRight(enabled = true) {
-        this.room.send('boostRight', enabled);
+        this.input('boostRight', enabled);
     }
 
     boostLeft(enabled = true) {
-        this.room.send('boostLeft', enabled);
+        this.input('boostLeft', enabled);
     }
 
     moveRight(enabled = true) {
-        this.room.send('right', enabled);
+        this.input('right', enabled);
     }
 
     moveLeft(enabled = true) {
-        this.room.send('left', enabled);
+        this.input('left', enabled);
     }
 
     crouch(enabled = true) {
-        this.room.send('down', enabled);
+        this.input('down', enabled);
     }
 
     addAi() {

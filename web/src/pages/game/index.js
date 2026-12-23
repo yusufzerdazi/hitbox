@@ -1,11 +1,11 @@
 import React from 'react';
-import Gamepad from 'react-gamepad';
 import { connect } from "react-redux";
 import { store } from '../../redux/store';
 import { PlayFabClient } from 'playfab-sdk';
 
 import GameCanvas from '../../components/gameCanvas';
 import GameHUD from '../../components/hud';
+import Gamepad from '../../components/gamepad';
 import LoadingOverlay from '../../components/loadingOverlay';
 import GameService from '../../services/game.service';
 import { USERNAME_UPDATED, IS_SCALED } from '../../constants/actionTypes';
@@ -122,41 +122,25 @@ class Game extends React.Component {
         }
     }
 
-    buttonUp(buttonName) {
+    button(buttonName, down) {
         switch (buttonName) {
             case 'A':
-                this.gameService.jump(false);
+                this.gameService.jump(down);
                 break;
             case 'RT':
             case 'RB':
-                this.gameService.boostRight(false);
+                this.gameService.boostRight(down);
                 break;
             case 'LT':
             case 'LB':
-                this.gameService.boostLeft(false);
+                this.gameService.boostLeft(down);
                 break;
             case 'X':
-                this.gameService.crouch(false);
+                this.gameService.crouch(down);
                 break;
             default:
                 break;
         }
-    }
-
-    jump(enabled){
-        this.gameService.jump(enabled);
-    }
-
-    boostRight(enabled){
-        this.gameService.boostRight(enabled);
-    }
-
-    boostLeft(enabled){
-        this.gameService.boostLeft(enabled);
-    }
-
-    crouch(enabled){
-        this.gameService.crouch(enabled);
     }
 
     axisChange(axisName, value, previousValue) {
@@ -207,31 +191,15 @@ class Game extends React.Component {
             <>
                 <GameCanvas ref={this.canvasRef} />
                 <GameHUD ref={this.hudRef} />
-                <Gamepad
-                    onA={this.jump}
-                    onRT={this.boostRight}
-                    onLT={this.boostLeft}
-                    onRB={this.boostRight}
-                    onLB={this.boostLeft}
-                    onX={this.crouch}
-                    onButtonUp={this.buttonUp}
-                    onAxisChange={this.axisChange}>
-                    <p></p>
-                </Gamepad>
+                <Gamepad onButton={this.button} onAxis={this.axisChange} />
             </>
         );
     }
 
     bindFunctions(){
         this.getUsername = this.getUsername.bind(this);
-        this.buttonUp = this.buttonUp.bind(this);
+        this.button = this.button.bind(this);
         this.axisChange = this.axisChange.bind(this);
-        this.jump = this.jump.bind(this);
-        this.boostRight = this.boostRight.bind(this);
-        this.boostLeft = this.boostLeft.bind(this);
-        this.boostRight = this.boostRight.bind(this);
-        this.boostLeft = this.boostLeft.bind(this);
-        this.crouch = this.crouch.bind(this);
     }
 }
 

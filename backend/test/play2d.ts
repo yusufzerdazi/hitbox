@@ -14,9 +14,15 @@
 //   zoom:<deltaY>        wheel (negative zooms in)
 //   burst:<name>:<n>:<ms>  n screenshots spaced ms apart
 //   eval:<js>            evaluate in the page and print (no commas)
+//   pad:<button>:<ms>    hold a button on a pretend Xbox controller (see --pad)
+//   stick:<x>            push its left stick, -1 to 1, and leave it there
+//   padinfo              print whether the page is still reading it, and how many messages
+//                        the page has sent since the last time
 //   click:<text>         click the first button whose text contains <text>
 //
 // Flags: --port (Chrome debugging port, use distinct ports for parallel runs),
+// --pad <slot> plugs in a pretend controller, with slot 0 to 3 (--padheld: A is already
+// held down when the page loads),
 // --size 1440x900, --spectate (don't log in), --url (default localhost:3000).
 import { spawn } from "child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
@@ -37,6 +43,23 @@ const PORT = parseInt(flag("port", "9340"), 10);
 const OUT = flag("out", join(tmpdir(), "hitbox-play"));
 const [WIDTH, HEIGHT] = flag("size", "1440x900").split("x").map(Number);
 const SPECTATE = args.includes("--spectate");
+const PAD = flag("pad");
+// What the page sees instead of a real controller.
+const pretendPad = (slot: number, held: boolean) => `(() => {
+    const names = ["A","B","X","Y","LB","RB","LT","RT","Back","Start","LS","RS","Up","Down","Left","Right"];
+    const pad = { id: "Xbox pretend", index: ${slot}, connected: true, mapping: "standard", timestamp: 1, axes: [0, 0, 0, 0],
+        buttons: names.map((n, i) => ({ pressed: ${held} && i === 0, touched: false, value: ${held} && i === 0 ? 1 : 0 })) };
+    const pads = [null, null, null, null];
+    pads[${slot}] = pad;
+    // Something else that calls itself a controller, as some headsets and keyboards do.
+    if(${slot}) pads[0] = { id: "Something else", index: 0, connected: true, mapping: "", timestamp: 1, axes: [0, 0], buttons: [] };
+    window.testPad = { reads: 0, sent: 0,
+        press: (name, down) => { const b = pad.buttons[names.indexOf(name)]; b.pressed = down; b.value = down ? 1 : 0; pad.timestamp++; },
+        stick: x => { pad.axes[0] = x; pad.timestamp++; } };
+    navigator.getGamepads = () => { testPad.reads++; return pads; };
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function(...args){ testPad.sent++; return send.apply(this, args); };
+})()`;
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 const KEYS: { [k: string]: { windowsVirtualKeyCode: number, code: string, key: string } } = {
@@ -150,6 +173,7 @@ async function main(){
         await send("Fetch.enable", { patterns: [{ urlPattern: "*playfabapi.com*" }] });
         await send("Emulation.setDeviceMetricsOverride", { width: WIDTH, height: HEIGHT, deviceScaleFactor: 1, mobile: false });
 
+        if(PAD !== null) await send("Page.addScriptToEvaluateOnNewDocument", { source: pretendPad(Number(PAD), args.includes("--padheld")) });
         const url = new URL(flag("url", "http://localhost:3000/"));
         if(flag("mode")) url.searchParams.set("gameMode", flag("mode"));
         if(flag("map")) url.searchParams.set("map", flag("map"));
@@ -170,6 +194,17 @@ async function main(){
             else if(op === "burst") for(let i = 0; i < Number(b); i++){ await shoot(`${a}-${i + 1}`); await sleep(Number(c)); }
             else if(op === "zoom") await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: WIDTH / 2, y: HEIGHT / 2, deltaX: 0, deltaY: Number(a) });
             else if(op === "eval") console.log("eval:", await evaluate(step.slice(5)));
+            else if(op === "pad"){
+                await evaluate(`testPad.press("${a}", true)`);
+                await sleep(Number(b));
+                await evaluate(`testPad.press("${a}", false)`);
+            }
+            else if(op === "stick") await evaluate(`testPad.stick(${Number(a)})`);
+            else if(op === "padinfo"){
+                await evaluate("testPad.reads = testPad.sent = 0");
+                await sleep(Number(a) || 500);
+                console.log("pad:", await evaluate("(testPad.reads ? 'being read' : 'NOT being read') + ' and ' + testPad.sent + ' messages sent'"));
+            }
             else if(op === "click") console.log("click " + a + ":", await click(a));
             else if(op === "jump") await tap("jump", 60);
             else if(op === "aa" || op === "dd"){ await tap(op[0]); await sleep(50); await tap(op[0], 120); }
