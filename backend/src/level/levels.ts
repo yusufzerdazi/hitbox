@@ -124,6 +124,13 @@ const COASTER: Knot[] = [
     [-4000, -700], [-3600, -700], [-2350, 330, ease], [-2100, 330], [-1650, -60, ease], [-1200, 330, ease], [-1000, 330], [-650, 120]
 ];
 
+// A goal at both ends, for ground at the given height. `x` is where the left one starts.
+// They're all as tall as each other: low enough to save a shot, or to miss over the top.
+function goals(x: number, ground: number): Square[] {
+    const at = (left: number, team: string) => new Square(left, ground - 810, 500, 2 * Constants.HEIGHT, "goal", team);
+    return [at(x, Constants.TEAM1), at(Constants.WIDTH - x - 500, Constants.TEAM2)];
+}
+
 // Ledges: where each starts, how high it is and how long.
 function steps(ledges: [number, number, number][]): Shape[] {
     return ledges.map(([x, y, width]) => new Square(x, y, width, 110));
@@ -353,7 +360,7 @@ export default {
         new Tree(-1250, -120, 400, 500),
         new Tree(2210, -120, 400, 500),
     ), new Square(-1500, -1100, 3960, 1350), null),
-    // Capture the flag over rolling country.
+    // Capture the flag, or football, over rolling country.
     Valley: () => new Level("Valley", new ArraySchema<Shape>(
         new Square(-3500, -Constants.HEIGHT, 500, 2 * Constants.HEIGHT, "goal", Constants.TEAM1),
         new Square(Constants.WIDTH + 3000, -Constants.HEIGHT, 500, 2 * Constants.HEIGHT, "goal", Constants.TEAM2),
@@ -364,6 +371,49 @@ export default {
         new Square(1460, -150, 500, 90),
         new Square(230, -430, 500, 90),
     ), new Square(-3000, -1000, Constants.WIDTH + 6000, 1300), null),
+    // Football, indoors: everything rebounds, and there's a wall above each goal.
+    Stadium: () => new Level("Stadium", new ArraySchema<Square>(
+        ...goals(-2500, 270),
+        new Square(-3000, -1100, 500, 1100 + Constants.HEIGHT, "border"),
+        new Square(Constants.WIDTH + 2500, -1100, 500, 1100 + Constants.HEIGHT, "border"),
+        new Square(-3000, -1500, Constants.WIDTH + 6000, 400, "border"),
+        new Square(-2500, -1100, 500, 560, "border"),
+        new Square(Constants.WIDTH + 2000, -1100, 500, 560, "border"),
+        new Square(-2500, 270, Constants.WIDTH + 5000, 270),
+    ), new Square(-2000, -900, Constants.WIDTH + 4000, 1150), null),
+    // Goals up on the rim. Whatever doesn't make it comes rolling back.
+    Bowl: () => new Level("The Bowl", new ArraySchema<Shape>(
+        ...goals(-2900, -200),
+        ...makeTerrain(mirrored([[-2900, -200], [-2200, -200], [-900, 270, ease]])),
+    ), new Square(-2900, -1000, Constants.WIDTH + 5800, 1250), null),
+    // Kick off in the dip: once it's over the top it runs all the way down.
+    TwinPeaks: () => new Level("Twin Peaks", new ArraySchema<Shape>(
+        ...goals(-3000, 270),
+        ...makeTerrain(mirrored([[-3000, 270], [-1900, 270], [-700, -180, ease], [280, 200, ease]])),
+    ), new Square(-3000, -900, Constants.WIDTH + 6000, 1150), null),
+    // Slippery, with a snowbank to get past in front of each goal.
+    FrozenLake: () => new Level("Frozen Lake", new ArraySchema<Shape>(
+        ...goals(-2700, 270),
+        ...makeTerrain(mirrored([[-2700, 270], [-2000, 270], [-1700, 140, ease], [-1400, 270, ease]])),
+        new Square(230, -170, 500, 80),
+    ), new Square(-2700, -900, Constants.WIDTH + 5400, 1150), null, 1, { theme: "snow", grip: 0.4 }),
+    // Either side of the middle there's a gap to clear.
+    Caldera: () => new Level("Caldera", new ArraySchema<Shape>(
+        ...goals(-2900, 270),
+        ...makeTerrain([[-2900, 270], [-1300, 270], [-450, 110]]),
+        ...makeTerrain(mirrored([[-120, 110], [280, 250, ease]])),
+        ...makeTerrain([[Constants.WIDTH + 450, 110], [Constants.WIDTH + 1300, 270], [Constants.WIDTH + 2900, 270]]),
+    ), new Square(-2900, -900, Constants.WIDTH + 5800, 1150), null, 1, { theme: "volcano" }),
+    // Long, high balls over the craters. What goes over the goal comes back off the boulder
+    // hanging there, or off its roof.
+    Moonball: () => new Level("Moonball", new ArraySchema<Shape>(
+        ...goals(-2900, 270),
+        ...makeTerrain(mirrored([
+            [-2900, 270], ...crater(-1450, 420, 270, 180, 340), [-400, 270], [-100, 190, ease], [280, 310, ease]
+        ])),
+        ...makeTerrain([[-2900, -1500], [-2650, -1650], [-2400, -1500]], -560),
+        ...makeTerrain([[Constants.WIDTH + 2400, -1500], [Constants.WIDTH + 2650, -1650], [Constants.WIDTH + 2900, -1500]], -560),
+    ), new Square(-2900, -900, Constants.WIDTH + 5800, 1150), null, 0.65),
     // Two halves of a volcano with an open crater between them.
     Volcano: () => new Level("Volcano", new ArraySchema<Shape>(
         ...makeTerrain([[-1900, 250], [-1300, 250], [-1000, 150, ease], [-750, 150], [-50, -330, ease], [170, -330]]),

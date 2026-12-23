@@ -114,7 +114,8 @@ class World {
         ];
         groupTouching(ground).forEach(shapes => this.addGround(shapes, avoid, mobile, theme));
         goals.forEach(p => {
-            const under = ground.filter(s => s.x0 <= p.x + p.width / 2 && s.x1 >= p.x + p.width / 2);
+            // Not whatever's hanging over it.
+            const under = ground.filter(s => s.x0 <= p.x + p.width / 2 && s.x1 >= p.x + p.width / 2 && s.top0 < -p.y);
             const floor = under.length ? Math.max(...under.map(s => s.top0)) : -(p.y + p.height);
             this.addPiece(buildGoal(p, floor, this.materials));
         });

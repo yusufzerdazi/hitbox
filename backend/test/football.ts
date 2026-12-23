@@ -111,6 +111,28 @@ const turning = (b: Ball) => b.angularVelocity * R;
     tick(() => { p.space = true; });
     check("you can stand on it and jump off", stood && p.yVelocity < -15, `${n(p.y)} ${n(p.yVelocity)}`);
 }
+{   // boosting down on it
+    const pound = (off: number, up = 0, boost = true) => {
+        const { ball, add, tick } = setUp(R + up);
+        const p = add(-25 + off, GROUND - 2 * R - up - 150, 0, 0);
+        p.boostCooldown = 0;
+        let top = 0, player = 0, bounced = false;
+        for(let i = 0; i < 90; i++){
+            tick(() => { p.down = boost && i === 1; });
+            if(p.yVelocity < -1) bounced = true;
+            if(ball.yVelocity < 0 || top) top = Math.max(top, GROUND - ball.y);
+            if(bounced) player = Math.max(player, GROUND - 2 * R - p.y);
+        }
+        return { top, player, x: ball.x + R, spin: ball.angularVelocity };
+    };
+    const show = (r: any) => `ball ${Math.round(r.top)}, player ${Math.round(r.player)}, ends ${Math.round(r.x)} along`;
+    if(process.env.HEIGHTS) console.log([0, 2, 10, 30, 60, 100, 150, 250, 400].map(up => `${up}: ${Math.round(pound(0, up).top)}/${Math.round(pound(0, up).player)}`).join("  "));
+    const middle = pound(0), left = pound(-50), right = pound(50), air = pound(0, 60), fall = pound(0, 0, false);
+    console.log(`  boosted down on: ${show(middle)}; left of the middle: ${show(left)}; in the air: ${show(air)}; only fallen on: ${show(fall)}`);
+    check("boosting down on it bounces it up", middle.top > 60 && air.top > 60);
+    check("harder than falling on it", middle.top > 1.5 * fall.top);
+    check("and away from the side it's hit on", left.x > 50 && Math.abs(left.x + right.x) < 2);
+}
 {   // anything at all, on every map
     let deep = 0, fast = 0, bad = 0;
     const names = ["LongIsland", "Hills", "Halfpipe", "Complex"];
@@ -128,7 +150,7 @@ const turning = (b: Ball) => b.angularVelocity * R;
             }));
             if([ball, ...ps].some(p => ![p.x, p.y, p.xVelocity, p.yVelocity].every(Number.isFinite))) bad++;
             fast = Math.max(fast, Math.hypot(ball.xVelocity, ball.yVelocity));
-            if(name === "LongIsland" && ball.x > -2900 && ball.x < 3700) deep = Math.max(deep, ball.y - GROUND, ...ps.filter(p => p.alive).map(p => p.y - GROUND));
+            if(name === "LongIsland") deep = Math.max(deep, ...[ball, ...ps].filter(p => p.alive && p.x > -2900 && p.x < 3700).map(p => p.y - GROUND));
         }
     }
     check("nothing breaks in a scrum", !bad && deep < 6 && fast < 100, `deepest ${n(deep)}, fastest ${n(fast)}`);

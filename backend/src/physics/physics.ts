@@ -991,11 +991,12 @@ class Physics {
         gameMode: GameMode,
         messages: any[]
     ) {
-        const round = Ball.round(ball);
+        const round = ball.rolling;
         const near = PlayerTypes.livingPlayers(players).filter((p) => !p.type && !p.attachedToPlayer && p.health > 0);
         const kickers = near.map((p): Kicker => {
             const pre = preStep.get(p.clientId || p.sessionId || p.name);
             return {
+                who: p.clientId || p.sessionId || p.name,
                 fromX: pre ? pre.x - p.width / 2 : p.x,
                 fromY: pre ? pre.y + p.height / 2 : p.y,
                 x: p.x,

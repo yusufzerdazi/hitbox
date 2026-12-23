@@ -37,12 +37,15 @@ class Football extends GameMode {
     }
 
     static levels(){
-        return [Levels.LongIsland];
+        return [
+            Levels.LongIsland, Levels.Stadium, Levels.Bowl, Levels.TwinPeaks, Levels.FrozenLake, Levels.Caldera, Levels.Moonball, Levels.Valley
+        ];
     }
 
     setModeSpecificPlayers() {
         super.setModeSpecificPlayers();
-        var ball = new Ball(Constants.WIDTH / 2, -500);
+        var ball = new Ball(0, 0);
+        ball.kickOff(this.roomRef.state.level);
         this.roomRef.state.players.set(ball.clientId, ball);
     }
     
@@ -88,7 +91,7 @@ class Football extends GameMode {
         players.filter(client => client.type === "ball").forEach(player => {
             this.roomRef.state.level.platforms.filter(x => x.type == "goal").forEach((goal: Square) => {
                 if(player.x >= goal.leftX() && player.x + player.width <= goal.rightX() &&
-                    player.y >= goal.topY() && player.y + player.height <= goal.bottomY()){
+                    player.y - player.height >= goal.topY() && player.y <= goal.bottomY()){
                         var scorerColour = goal.colour === Constants.TEAM1 ? "team2" : "team1";
                         this.scores[scorerColour] += 1;
                         this.roomRef.broadcast("event", {

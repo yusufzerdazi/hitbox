@@ -54,7 +54,7 @@ const gaps = (names: string[]) => {
     say(`       a map comes back after ${w[Math.floor(w.length / 2)]} rounds with a choice of maps, typically; soonest ${w[0]}`);
 
     const fixed = await play(roomFor("hills"), 200);
-    check(fixed.filter(s => s.choices > 5 && s.mode !== "RisingTide").every(s => s.map === "Hills"), "?map= still keeps to one map");
+    check(fixed.filter(s => s.choices > 5 && !["RisingTide", "Football"].includes(s.mode)).every(s => s.map === "Hills"), "?map= still keeps to one map");
     const one = roomFor();
     one.game.gameModes = one.game.gameModes.slice(4, 5);
     const only = await play(one, 200);
