@@ -122,6 +122,7 @@ class Physics {
                 !player.alive || !!player.attachedToPlayer || player.health === 0;
             if (skipBody) {
                 player.sliding = false;
+                player.ledge = 0;
                 this.removeBody(key);
                 return;
             }
@@ -384,6 +385,7 @@ class Physics {
             player.alive
         ) {
             this.pounding.add(key);
+            player.ledge = 0;
             player.yVelocity = Constants.BOOSTSPEED;
             player.boostCooldown += Constants.BOOSTCOST;
             messages.push([
@@ -429,19 +431,26 @@ class Physics {
         }
     }
 
-    // Free from the ground; in the air, as often as there's the stamina for it.
+    // Free from the ground, or just after running off it; in the air, as often as
+    // there's the stamina for it.
     private applyJump(player: Player): boolean {
         const wanted = player.space || player.tapped > 0;
         if (player.tapped > 0) player.tapped--;
+        // Being knocked up off the ground isn't running off it.
+        if (player.onSurface) player.ledge = player.yVelocity > -1 ? Constants.LEDGELASTS + 1 : 0;
+        const late = !player.onSurface && player.ledge > 0;
+        if (player.ledge > 0) player.ledge--;
         if (!wanted || !player.alive) return false;
-        if (player.onSurface) {
+        if (player.onSurface || late) {
             player.space = false;
         } else {
             if (player.boostCooldown + Constants.BOOSTCOST > 100) return false;
             player.boostCooldown += Constants.BOOSTCOST;
         }
-        player.yVelocity = -Constants.JUMPSPEED;
+        // Off the top of a ramp it adds to the climb, as it would have on the ramp.
+        player.yVelocity = -Math.max(Constants.JUMPSPEED, late ? 5 - player.yVelocity : 0);
         player.tapped = 0;
+        player.ledge = 0;
         return true;
     }
 
@@ -1032,6 +1041,7 @@ class Physics {
             player.x = k.x;
             player.y = k.y;
             player.xVelocity = k.vx;
+            if (k.vy < Math.min(0, player.yVelocity)) player.ledge = 0;
             player.yVelocity = k.vy;
             // Standing on the ball is as good as standing on the ground.
             if (k.onTop) player.onSurface = true;
@@ -1180,6 +1190,7 @@ class Physics {
             }
             if (player.newYVelocity) {
                 player.yVelocity = player.newYVelocity;
+                if (player.yVelocity < 0) player.ledge = 0;
                 player.newYVelocity = null;
                 const body = this.playerBodies.get(player.clientId || player.sessionId || player.name);
                 if (body)

@@ -24,6 +24,7 @@ export class Body {
     x: number; y: number; vx: number; vy: number;
     w: number; h: number;
     ground: boolean;
+    ledge: number;                  // ticks left in which to jump as if still on the ground
     slope: number = 0;              // gradient underfoot
     tired: number;                  // stamina used up, as boostCooldown
     ducked: boolean = false;
@@ -38,6 +39,7 @@ export class Body {
         this.vx = p.xVelocity || 0; this.vy = p.yVelocity || 0;
         this.w = p.width; this.h = p.height;
         this.ground = p.onSurface;
+        this.ledge = p.ledge;
         this.tired = p.boostCooldown;
         this.ducked = p.ducked;
         this.stage = p.lives || 0;
@@ -132,6 +134,7 @@ export default class Terrain {
         if(b.ducked) b.tired = Math.max(b.tired, 50);
         if(down && !b.ground && !b.slid && b.fresh){
             b.vy = BOOSTSPEED;
+            b.ledge = 0;
             b.tired += BOOSTCOST;
         }
         b.tired = Math.max(0, b.tired - (b.ground ? Constants.RECOVERY : this.rest));
@@ -147,9 +150,11 @@ export default class Terrain {
         } else b.vx *= Constants.FRICTION;
         if(!steer && !b.sliding) b.vx = Math.sign(b.vx) * Math.max(0, Math.abs(b.vx) - ACCELERATION * grip * grip);
 
+        const late = !b.ground && b.ledge > 0;
+        b.ledge = b.ground ? Constants.LEDGELASTS : Math.max(0, b.ledge - 1);
         let leaps = false;
         if(buttons.jump){
-            if(b.ground) leaps = true;
+            if(b.ground || late) leaps = true;
             else if(b.fresh){
                 leaps = true;
                 b.tired += BOOSTCOST;
@@ -160,7 +165,10 @@ export default class Terrain {
         let mx = b.ducked ? 0 : b.vx, my: number;
         if(was && b.slope) mx /= Math.hypot(1, b.slope);
         const rise = -mx * b.slope;
-        if(leaps) b.vy = was && b.slope ? -Math.max(JUMPSPEED, rise + 5) : -JUMPSPEED;
+        if(leaps){
+            b.vy = -Math.max(JUMPSPEED, was && b.slope ? rise + 5 : late ? 5 - b.vy : 0);
+            b.ledge = 0;
+        }
         const follow = was && !leaps;
         if(follow && b.slope) my = -rise;
         else {

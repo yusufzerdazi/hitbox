@@ -76,6 +76,7 @@ class Breaker extends Player {
             p.xVelocity = KNOCK * this.xVelocity;
             p.yVelocity = Math.min(KNOCK * this.yVelocity, -Constants.JUMPSPEED / 2);
             p.onSurface = false;
+            p.ledge = 0;
         });
         return { broken, hit };
     }

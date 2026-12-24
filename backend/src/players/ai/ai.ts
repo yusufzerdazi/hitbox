@@ -210,7 +210,7 @@ class Ai extends Player {
     }
 
     private possible(plan: Plan, me: Body){
-        if(plan.jump && !me.ground) return false;
+        if(plan.jump && !me.ground && !me.ledge) return false;
         if(plan.boost && !me.fresh) return false;
         if(plan.down && !me.ground && !me.fresh) return false;
         return true;
@@ -349,7 +349,7 @@ class Ai extends Player {
         }
         return {
             steer: over || waiting ? 0 : turned ? -steer : steer,
-            jump: t === 0 && !!plan.jump || t === plan.late && !!b.ground || plan.air !== undefined && !b.ground && b.fresh && t > 0 && b.vy > plan.air,
+            jump: t === 0 && !!plan.jump || t === plan.late && !!b.ground || plan.air !== undefined && !b.ground && (b.fresh || b.ledge > 0) && t > 0 && b.vy > plan.air,
             down: !!plan.down,
             boost: t === 0 && plan.boost || 0
         };

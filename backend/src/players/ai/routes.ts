@@ -167,7 +167,7 @@ export default class Routes {
 
     private fly(x: number, y: number, vx: number, near: Nearby, steer: (t: number) => number, air: number, leap: boolean){
         const b: Body = Object.assign(Object.create(Body.prototype), {
-            x: x - HALF, y, vx, vy: 0, w: Constants.PLAYERWIDTH, h: TALL, ground: leap, slope: 0, tired: 0,
+            x: x - HALF, y, vx, vy: 0, w: Constants.PLAYERWIDTH, h: TALL, ground: leap, ledge: 0, slope: 0, tired: 0,
             ducked: false, sliding: false, slid: false, landed: null, impact: 0, stage: 0
         });
         if(!leap) b.x += Math.sign(steer(0)) * (HALF * 2 + 1);
