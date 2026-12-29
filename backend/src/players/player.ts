@@ -46,6 +46,7 @@ class Player extends Schema {
     @type("boolean") orb: boolean;
     @type("boolean") it: boolean;
     tapped: number = 0;         // ticks for which the last press of jump still counts
+    guest: boolean = false;     // on somebody else's device, with no account of their own
     ledge: number = 0;          // ticks left in which to jump as if still on the ground
 
     constructor(colour: string, name: string, x: number, y: number, 

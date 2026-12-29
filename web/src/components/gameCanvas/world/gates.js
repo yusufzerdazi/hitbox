@@ -39,7 +39,7 @@ export default class Gates {
     }
 
     update(frame){
-        const { level, players, myName, time, dt } = frame;
+        const { level, players, time, dt } = frame;
         const count = level && level.gates ? level.gates.length : 0;
         if(this.level !== level || this.count !== count || this.moved(level)){
             this.clear();
@@ -54,7 +54,9 @@ export default class Gates {
         if(!count) return this.pointer.hide();
         this.time.value = time;
 
-        const me = players.find(({ player }) => player.name === myName && !player.type);
+        // Whoever's furthest on, if there are several people here.
+        const me = players.filter(({ seat }) => seat >= 0)
+            .reduce((best, one) => !best || (one.player.lives || 0) > (best.player.lives || 0) ? one : best, null);
         const passed = me ? me.player.lives || 0 : 0;
         const over = passed >= count * (level.laps || 1);
         const next = me && !over ? passed % count : -1;

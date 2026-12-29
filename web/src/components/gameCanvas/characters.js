@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PALETTE, PLAYER_WIDTH } from './constants';
+import { PLAYER_HEIGHT, PLAYER_WIDTH } from './constants';
 import { BODY, groundQuad, limb, roundedBox, shoe, sweatDrop } from './characters/geometry';
 import { blobMaterial, outlineMaterial, tintedMaterial } from './characters/materials';
 import Faces from './characters/faces';
@@ -8,6 +8,7 @@ import Instances from './characters/instances';
 import Rig from './characters/rig';
 import { quad } from './characters/label';
 import Pointer from './pointer';
+import { SEAT_COLOURS } from '../../constants/seats';
 import { Ball, Breaker, Bomb, Flag, Halo, Orb } from './characters/props';
 
 const MAX_PLAYERS = 100;
@@ -28,7 +29,9 @@ class Characters {
         this.props = new Map();
         this.ground = new Ground();
         this.outline = { value: 1.6 };
-        this.marker = this.buildMarker();
+        this.markers = SEAT_COLOURS.map(colour => this.buildMarker(colour));
+        // To anyone here who's too far from the others to fit on the screen.
+        this.finders = SEAT_COLOURS.map(colour => new Pointer(this.group, colour));
         this.ready = false;
         this.pointer = new Pointer(this.group);
         this.loose = { loose: true, x: 0, head: 0, flat: { value: 0 } };
@@ -54,11 +57,11 @@ class Characters {
         (this.waiting || []).forEach(avatar => this.faces.change(avatar));
     }
 
-    // A slow-turning gem over the local player's name.
-    buildMarker(){
+    // A slow-turning gem over the name of someone on this device.
+    buildMarker(colour){
         const marker = new THREE.Mesh(
             new THREE.ConeBufferGeometry(9.5, 13, 4).rotateX(Math.PI),
-            new THREE.MeshPhongMaterial({ color: PALETTE.halo, emissive: 0x8a5a00, flatShading: true, depthTest: false })
+            new THREE.MeshPhongMaterial({ color: colour, emissive: new THREE.Color(colour).multiplyScalar(0.45), flatShading: true, depthTest: false })
         );
         marker.renderOrder = 1003;
         marker.visible = false;
@@ -73,8 +76,9 @@ class Characters {
         this.ground.refresh(frame.level);
         this.pools.forEach(p => p.reset());
 
-        let marked = null, holder = null, loose = null;
-        frame.players.forEach(({ key, player, x, y }) => {
+        const marked = [];
+        let holder = null, loose = null;
+        frame.players.forEach(({ key, player, x, y, seat }) => {
             if(player.type === "halo") loose = this.lieAt(x, y);
             if(player.type) return;
             let rig = this.rigs.get(key);
@@ -84,9 +88,9 @@ class Characters {
             }
             rig.seen = time;
             rig.name = player.name;
-            rig.update(player, x, y, frame);
+            rig.update(player, x, y, seat, frame);
             if(player.it && player.alive) holder = rig;
-            if(player.name === frame.myName && player.alive) marked = rig;
+            if(seat >= 0 && player.alive) marked[seat] = rig;
         });
         // After the rigs, because a carried flag hangs off its carrier.
         frame.players.forEach(({ key, player, x, y }) => {
@@ -111,7 +115,13 @@ class Characters {
         if(loose) this.pointer.update(frame, loose.x, -loose.head);
         else this.pointer.hide();
         if(this.bomb) this.bomb.update(frame, bomb ? holder : null);
-        this.markMe(marked, frame);
+        this.markers.forEach((marker, seat) => this.mark(marker, marked[seat], frame));
+        const together = marked.filter(Boolean).length > 1;
+        this.finders.forEach((finder, seat) => {
+            const rig = marked[seat];
+            if(rig && together) finder.update(frame, rig.x, -rig.head, PLAYER_WIDTH, PLAYER_HEIGHT);
+            else finder.hide();
+        });
         this.pools.forEach(p => p.commit());
     }
 
@@ -130,8 +140,7 @@ class Characters {
         });
     }
 
-    markMe(rig, frame){
-        const { marker } = this;
+    mark(marker, rig, frame){
         marker.visible = !!rig && frame.showGui;
         if(!marker.visible) return;
         const { time } = frame;
@@ -186,8 +195,11 @@ class Characters {
 
     dispose(){
         this.scene.remove(this.group);
-        this.marker.geometry.dispose();
-        this.marker.material.dispose();
+        this.markers.forEach(marker => {
+            marker.geometry.dispose();
+            marker.material.dispose();
+        });
+        this.finders.forEach(finder => finder.dispose());
         if(!this.ready) return;
         this.rigs.forEach(r => r.dispose());
         this.props.forEach(p => p.dispose());

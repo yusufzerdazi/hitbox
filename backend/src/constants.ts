@@ -21,6 +21,8 @@ export default Object.freeze({
     SLIDEFRICTION: 0.98,
     DUCKEDHEIGHT: 1/5,
     MAXPLAYERS: 10,
+    MAXGUESTS: 4,               // on one device, besides whoever logged in
+    GUESTCOLOURS: ["#5fe3ff", "#ff94dc", "#a4f55c", "#ffa552"],     // to match the web app's SEAT_COLOURS
     BOOSTCOST: 60,
     TAPLASTS: 8,                // ticks a press of jump waits for the ground or the stamina
     LEDGELASTS: 8,              // ticks after leaving the ground in which jumping is still free

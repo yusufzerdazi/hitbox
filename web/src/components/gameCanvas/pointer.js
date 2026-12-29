@@ -10,11 +10,11 @@ const { clamp } = THREE.MathUtils;
 
 // An arrow at the edge of the screen, towards something that's off it.
 export default class Pointer {
-    constructor(parent){
+    constructor(parent, colour = PALETTE.halo){
         this.parent = parent;
         this.arrow = new THREE.Mesh(
             new THREE.ConeBufferGeometry(1, 1.7, 4).rotateY(Math.PI / 4).rotateZ(-Math.PI / 2),
-            new THREE.MeshPhongMaterial({ color: PALETTE.halo, emissive: 0x9a6200, depthTest: false, transparent: true, flatShading: true })
+            new THREE.MeshPhongMaterial({ color: colour, emissive: new THREE.Color(colour).multiplyScalar(0.55), depthTest: false, transparent: true, flatShading: true })
         );
         this.arrow.renderOrder = 1002;
         this.arrow.visible = false;

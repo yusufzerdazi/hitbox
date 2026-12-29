@@ -41,6 +41,7 @@ class Game extends React.Component {
         };
         this.canvasRef = React.createRef();
         this.hudRef = React.createRef();
+        this.gamepadRef = React.createRef();
         this.gameService = new GameService();
     }
 
@@ -79,6 +80,7 @@ class Game extends React.Component {
         }
         if(!state.options?.playing && this.state.playing){
             this.gameService.quit();
+            this.dismissGuests();
             this.setState({playing: false});
         }
         if(this.state.ai !== undefined && state.options.ai > this.state.ai){
@@ -102,6 +104,7 @@ class Game extends React.Component {
             .setCanvas(this.canvasRef)
             .setHUD(this.hudRef)
             .setMounted(true)
+            .onConnected(this.dismissGuests)
             .onToggleGui(this.props.toggleGui);
         
         this.gameService.spectate(this.state.room);
@@ -122,54 +125,74 @@ class Game extends React.Component {
         }
     }
 
-    button(buttonName, down) {
+    dismissGuests() {
+        if (this.gamepadRef.current) this.gamepadRef.current.dismissGuests();
+    }
+
+    guestJoins(seat) {
+        return this.state.playing && this.gameService.addGuest(seat);
+    }
+
+    guestLeaves(seat) {
+        this.gameService.removeGuest(seat);
+    }
+
+    controllerHint(hint) {
+        if (this.hudRef.current) this.hudRef.current.updateControllerHint(hint);
+    }
+
+    keyboardUsed() {
+        return this.gameService.keyboardUsed;
+    }
+
+    button(seat, buttonName, down) {
         switch (buttonName) {
             case 'A':
-                this.gameService.jump(down);
+                this.gameService.jump(down, seat);
                 break;
             case 'RT':
             case 'RB':
-                this.gameService.boostRight(down);
+                this.gameService.boostRight(down, seat);
                 break;
             case 'LT':
             case 'LB':
-                this.gameService.boostLeft(down);
+                this.gameService.boostLeft(down, seat);
                 break;
             case 'X':
-                this.gameService.crouch(down);
+                this.gameService.crouch(down, seat);
                 break;
             default:
                 break;
         }
     }
 
-    axisChange(axisName, value, previousValue) {
+    axisChange(seat, axisName, value, previousValue) {
         switch (axisName) {
             case ('LeftStickX'):
                 if (value >= 0.75) {
-                    this.gameService.moveRight();
-                    this.gameService.moveLeft(false);
+                    this.gameService.moveRight(true, seat);
+                    this.gameService.moveLeft(false, seat);
                 }
                 else if (value > 0.1) {
-                    this.gameService.moveRight(value);
-                    this.gameService.moveLeft(false);
+                    this.gameService.moveRight(value, seat);
+                    this.gameService.moveLeft(false, seat);
                 }
                 else if (value >= -0.1) {
-                    this.gameService.moveRight(false);
-                    this.gameService.moveLeft(false);
+                    this.gameService.moveRight(false, seat);
+                    this.gameService.moveLeft(false, seat);
                 }
                 else if (value > -0.75) {
-                    this.gameService.moveLeft(-value);
-                    this.gameService.moveRight(false);
+                    this.gameService.moveLeft(-value, seat);
+                    this.gameService.moveRight(false, seat);
                 }
                 else {
-                    this.gameService.moveLeft();
-                    this.gameService.moveRight(false);
+                    this.gameService.moveLeft(true, seat);
+                    this.gameService.moveRight(false, seat);
                 }
                 break;
             case ('LeftStickY'): {
                 if (value > -0.75 && previousValue <= -0.75) {
-                    this.gameService.crouch(false);
+                    this.gameService.crouch(false, seat);
                 }
                 break;
             }
@@ -191,7 +214,15 @@ class Game extends React.Component {
             <>
                 <GameCanvas ref={this.canvasRef} />
                 <GameHUD ref={this.hudRef} />
-                <Gamepad onButton={this.button} onAxis={this.axisChange} />
+                <Gamepad
+                    ref={this.gamepadRef}
+                    onButton={this.button}
+                    onAxis={this.axisChange}
+                    onJoin={this.guestJoins}
+                    onLeave={this.guestLeaves}
+                    onHint={this.controllerHint}
+                    keyboardUsed={this.keyboardUsed}
+                />
             </>
         );
     }
@@ -200,6 +231,11 @@ class Game extends React.Component {
         this.getUsername = this.getUsername.bind(this);
         this.button = this.button.bind(this);
         this.axisChange = this.axisChange.bind(this);
+        this.dismissGuests = this.dismissGuests.bind(this);
+        this.guestJoins = this.guestJoins.bind(this);
+        this.guestLeaves = this.guestLeaves.bind(this);
+        this.controllerHint = this.controllerHint.bind(this);
+        this.keyboardUsed = this.keyboardUsed.bind(this);
     }
 }
 

@@ -16,6 +16,8 @@ import Num from './Num';
 import SettingsMenu from './SettingsMenu';
 import TitleScreen from './TitleScreen';
 import Vitals, { BOOST_COST } from './Vitals';
+import { JOIN, SPLIT } from '../gamepad';
+import { SEAT_COLOURS, seatOf } from '../../constants/seats';
 import { Countdown, ModeCard, Objective, Winner, POINTS_TO_WIN } from './RoundInfo';
 import { Face, Gear, RotatePhone } from './icons';
 
@@ -27,8 +29,14 @@ const GO_TIME = 700;
 const UNITS_PER_METRE = 50;
 const MIN_NAME = 3;
 const MAX_NAME = 25;
-// Where someone is in a race: the most gates come first, then the nearest to the next.
-function raceStanding(state, name) {
+const CONTROLLER_HINTS = {
+    [JOIN]: 'Press A to join in',
+    [SPLIT]: 'Press Start on the controller to play as someone else'
+};
+
+// Where someone is in a race: the most gates come first, then the nearest to the next. With
+// several people here, that's whichever of them is doing best.
+function raceStanding(state, isHere) {
     const { level } = state, gates = (level && level.gates) || [];
     if (!gates.length) return null;
     const laps = level.laps || 1, course = gates.length * laps;
@@ -38,10 +46,10 @@ function raceStanding(state, name) {
     };
     let me = null;
     const racers = [];
-    state.players.forEach(player => {
+    state.players.forEach((player, key) => {
         if (player.type) return;
         racers.push(player);
-        if (player.name === name) me = player;
+        if (isHere(key) && (!me || progress(player) > progress(me))) me = player;
     });
     const passed = me ? me.lives || 0 : 0, mine = me ? progress(me) : 0;
     return {
@@ -81,7 +89,8 @@ class GameHUD extends React.Component {
     constructor(props) {
         super(props);
         this.state = {
-            me: null,
+            here: [],           // everyone playing on this device, by seat
+            controllerHint: null,
             joined: true,
             rows: [],
             distance: 0,
@@ -116,16 +125,18 @@ class GameHUD extends React.Component {
         this.gameService = gameService;
     }
 
-    updateState = (state, myName) => {
+    updateState = (state, sessionId) => {
         const isDeathWall = this.state.gameMode.title === 'Death Wall';
         const distance = isDeathWall && state.level ? Math.round((state.level.currentDistance || 0) / UNITS_PER_METRE) : 0;
         const record = isDeathWall ? Math.round((state.maxDistance || 0) / UNITS_PER_METRE) : 0;
 
-        const race = this.state.gameMode.title === 'Race' ? raceStanding(state, myName) : null;
+        const race = this.state.gameMode.title === 'Race' ? raceStanding(state, key => seatOf(key, sessionId) >= 0) : null;
 
-        const rows = [];
+        const rows = [], here = [];
         state.players.forEach((player, key) => {
             if (player.orb || player.type) return;
+            const seat = seatOf(key, sessionId);
+            if (seat >= 0) here.push(this.statsOf(player, seat));
             rows.push({
                 key,
                 name: player.name,
@@ -134,31 +145,41 @@ class GameHUD extends React.Component {
                 lives: player.lives || 0,
                 alive: !!player.alive,
                 it: !!player.it,
-                me: player.name === myName,
+                me: seat >= 0,
+                host: seat === 0,
                 winner: !!this.lastWinner && (this.lastWinner === player.name || this.lastWinner === `${player.team} team`)
             });
         });
         rows.sort((a, b) => b.score - a.score || (a.name < b.name ? -1 : 1));
-        const joined = rows.some(row => row.me);
+        here.sort((a, b) => a.seat - b.seat);
+        const joined = here.length > 0;
 
         const changed = distance !== this.state.distance || record !== this.state.record || joined !== this.state.joined ||
             !(race === this.state.race || (race && shallowEqual(this.state.race, race)));
         const sameRows = rows.length === this.state.rows.length && rows.every((row, i) => shallowEqual(this.state.rows[i], row));
-        if (changed || !sameRows) {
-            this.setState({ distance, record, race, joined, rows: sameRows ? this.state.rows : rows });
+        const sameHere = here.length === this.state.here.length && here.every((one, i) => shallowEqual(this.state.here[i], one));
+        if (changed || !sameRows || !sameHere) {
+            this.setState({
+                distance, record, race, joined,
+                rows: sameRows ? this.state.rows : rows,
+                here: sameHere ? this.state.here : here
+            });
         }
     }
 
-    updatePlayerStats = (stats) => {
+    updateControllerHint = (controllerHint) => this.setState({ controllerHint });
+
+    statsOf = (stats, seat) => {
         const stamina = Math.min(100, Math.max(0, 100 - stats.boostCooldown));
-        const me = {
+        return {
+            seat,
+            name: stats.name,
             health: Math.ceil(Math.min(100, Math.max(0, stats.health))),
             stamina: Math.floor(stamina / 5) * 5,       // in steps, which the bar smooths; never more than there is
             canBoost: stamina >= BOOST_COST,
             alive: !!stats.alive,
             lives: stats.lives || 0
         };
-        if (!shallowEqual(this.state.me, me)) this.setState({ me });
     }
 
     updateGameMode = (gameMode) => {
@@ -474,7 +495,7 @@ class GameHUD extends React.Component {
     renderUserInfo = () => {
         const { user, isPlaying } = this.props;
         const { rank, rows, showSettingsMenu, brokenImage } = this.state;
-        const mine = rows.find(row => row.me);
+        const mine = rows.find(row => row.host);
         const hasImage = user.image && user.image !== brokenImage;
 
         return (
@@ -588,7 +609,7 @@ class GameHUD extends React.Component {
     }
 
     render() {
-        const { me, joined, rows, distance, record, race, gameMode, scores, events, countdown, timeLeft, winner, intro } = this.state;
+        const { here, controllerHint, joined, rows, distance, record, race, gameMode, scores, events, countdown, timeLeft, winner, intro } = this.state;
         const { user, isPlaying } = this.props;
         const { isMobile } = this;
 
@@ -619,11 +640,14 @@ class GameHUD extends React.Component {
                         distance={distance}
                         record={record}
                         race={isPlaying && joined ? race : null}
-                        boxes={isPlaying && joined && me ? me.lives : null}
+                        boxes={isPlaying && joined ? Math.max(...here.map(({ lives }) => lives)) : null}
                     />
                     <Winner winner={winner} />
                     {isPlaying && !joined && (
                         <div className={`hb-panel ${styles.notice}`} role="status">You'll be added at the start of the next round.</div>
+                    )}
+                    {isPlaying && joined && controllerHint && (
+                        <div className={`hb-panel ${styles.notice} ${styles.prompt}`} role="status">{CONTROLLER_HINTS[controllerHint]}</div>
                     )}
                     <Countdown value={countdown} />
                 </div>
@@ -634,8 +658,20 @@ class GameHUD extends React.Component {
                     {!(isMobile && (countdown || isPlaying)) && <EventFeed events={events} />}
                 </div>
 
-                {isPlaying && joined && me && (
-                    <Vitals health={me.health} stamina={me.stamina} canBoost={me.canBoost} alive={me.alive} />
+                {isPlaying && joined && (
+                    <div className={`${styles.here} ${here.length > 1 ? styles.party : ''}`}>
+                        {here.map(({ seat, name, health, stamina, canBoost, alive }) => (
+                            <Vitals
+                                key={seat}
+                                name={here.length > 1 ? name : null}
+                                colour={SEAT_COLOURS[seat]}
+                                health={health}
+                                stamina={stamina}
+                                canBoost={canBoost}
+                                alive={alive}
+                            />
+                        ))}
+                    </div>
                 )}
 
                 {!isPlaying && (

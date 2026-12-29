@@ -5,6 +5,7 @@ import Utils from '../../utils';
 import styles from './styles.module.css';
 import { FOLLOWING } from '../../constants/cameraTypes';
 import { PLAYERS } from '../../constants/actionTypes';
+import { seatOf } from '../../constants/seats';
 import { PALETTE, PLAYER_WIDTH, WATER_Y } from './constants';
 import attachCameraControls from './input';
 import Backdrop from './backdrop';
@@ -17,6 +18,12 @@ const PITCH = 0.17;             // camera looks slightly down, so tops of things
 const MIN_SCALE = 0.2;
 const MAX_SCALE = 1.5;
 const LOOK_AHEAD = 5;           // frames of velocity the camera leads by
+const ABOVE = 200;              // from someone's feet to the top of what has to be in view
+// With several people on this device the camera backs away to keep them all in view: in
+// this much of the screen, clear of the panels, with some room (game units) around them.
+const SAFE = { width: 0.76, height: 0.7 };
+const ROOM = { x: 500, y: 200 };
+const FARTHEST = 11000;         // apart, before it gives up: right across any map but the long races
 const WHITE = new THREE.Color(0xffffff);
 const MOON_BOUNCE = new THREE.Color(0x4a4c55);
 const LAVA_BOUNCE = new THREE.Color(0xff7a30);
@@ -45,8 +52,9 @@ const mapStateToProps = state => {
 // frame = {
 //   dt, time,              seconds (dt is clamped)
 //   state, level,          live colyseus state, read-only
-//   players,               [{ key, player, x, y }] with smoothed game coords
-//   myName, showGui, gameMode, mobile,
+//   players,               [{ key, player, x, y, seat }] with smoothed game coords, and
+//                          which seat on this device they're in, or -1
+//   showGui, gameMode, mobile,
 //   waterY,                where the sea is (game y)
 //   timeLeft,              seconds on the round's clock, if it has one
 //   view: { x, y, scale, width, height, left, right, top, bottom, camera }
@@ -55,7 +63,9 @@ class GameCanvas extends React.Component {
     constructor(props) {
         super(props);
         this.mountRef = React.createRef();
-        this.scale = Utils.isMobile() ? 0.3 : 1;
+        this.scale = Utils.isMobile() ? 0.3 : 1;    // as set by whoever's playing
+        this.limit = Infinity;                      // and the closest that gets everyone in
+        this.grip = 1;                              // how firmly the camera follows, 0 to 1
         this.zoomRate = 1;
         this.focus = { ...HOME, leadX: 0, leadY: 0 };
         this.tracks = new Map();
@@ -166,7 +176,7 @@ class GameCanvas extends React.Component {
                 track.x += (player.x - track.x) * blend;
                 track.y += (player.y - track.y) * blend;
             }
-            players.push({ key, player, x: track.x, y: track.y });
+            players.push({ key, player, x: track.x, y: track.y, seat: seatOf(key, this.sessionId) });
         });
         this.tracks.forEach((_, key) => {
             if(!this.serverState.players.has(key)) this.tracks.delete(key);
@@ -175,12 +185,19 @@ class GameCanvas extends React.Component {
     }
 
     followPlayer(players, dt) {
-        if(this.props.cameraType !== FOLLOWING) return;
-        let target = players.find(({ player }) => player.name === this.myName && !player.orb && player.alive);
+        const following = this.props.cameraType === FOLLOWING;
+        const here = players.filter(({ seat }) => seat >= 0);
+        const party = following && here.length > 1 ? here.filter(({ player }) => player.alive) : [];
+        if(party.length) return this.followParty(party, dt);
+        // Nobody left to keep in view, but they'll be back for the next round.
+        if(following && here.length > 1) this.grip = 0;
+        this.easeLimit(Infinity, dt);
+        if(!following) return;
+        let target = here.find(({ player }) => player.alive);
         // Out of it, or waiting for the next round: watch somebody who's playing. Racers
         // who fall are back in a moment.
         const { title } = this.gameMode;
-        if(!target && (title === "Death Wall" || title === "Spleef" || (title === "Race" && !players.some(({ player }) => player.name === this.myName)))){
+        if(!target && (title === "Death Wall" || title === "Spleef" || (title === "Race" && !here.length))){
             target = players.filter(({ player }) => !player.type && !player.orb && player.alive)
                 .reduce((best, one) => !best || (title === "Race" && one.player.lives > best.player.lives) ? one : best, null);
         }
@@ -188,8 +205,60 @@ class GameCanvas extends React.Component {
         const blend = 1 - Math.exp(-dt * 6.3);
         this.focus.leadX += (target.player.xVelocity * LOOK_AHEAD - this.focus.leadX) * blend;
         this.focus.leadY += (target.player.yVelocity * LOOK_AHEAD - this.focus.leadY) * blend;
-        this.focus.x = target.x + PLAYER_WIDTH / 2 + this.focus.leadX;
-        this.focus.y = target.y + this.focus.leadY - 100;
+        this.grip = Math.min(1, this.grip + dt);
+        this.aim(target.x + PLAYER_WIDTH / 2 + this.focus.leadX, target.y + this.focus.leadY - ABOVE / 2, dt);
+    }
+
+    // Everyone on this device who's still in it. They come and go, so it never jumps.
+    followParty(party, dt) {
+        // In a race they can get too far apart to see. Stay with whoever's in front.
+        const front = party.reduce((best, one) => (one.player.lives || 0) > (best.player.lives || 0) ? one : best);
+        const far = one => Math.hypot(one.x - front.x, one.y - front.y);
+        const near = [...party].sort((a, b) => far(a) - far(b));
+        let box = this.around(near);
+        while(box.span > FARTHEST && near.length > 1){
+            near.pop();
+            box = this.around(near);
+        }
+        this.grip = 0;
+        this.focus.leadX = this.focus.leadY = 0;
+        this.easeLimit(box.fit, dt);
+        this.aim(box.x, box.y, dt);
+    }
+
+    // The middle of some players, how far apart they are, and the scale at which they all fit.
+    around(players) {
+        const xs = players.map(({ player, x }) => x + player.xVelocity * LOOK_AHEAD);
+        const ys = players.map(({ player, y }) => y + player.yVelocity * LOOK_AHEAD);
+        const left = Math.min(...xs), right = Math.max(...xs) + PLAYER_WIDTH;
+        const top = Math.min(...ys) - ABOVE, bottom = Math.max(...ys);
+        return {
+            x: (left + right) / 2, y: (top + bottom) / 2,
+            span: Math.max(right - left, bottom - top),
+            fit: Math.min(this.width * SAFE.width / (right - left + ROOM.x), this.height * SAFE.height / (bottom - top + ROOM.y))
+        };
+    }
+
+    aim(x, y, dt) {
+        const blend = Math.max(this.grip, 1 - Math.exp(-dt * 8));
+        this.focus.x += (x - this.focus.x) * blend;
+        this.focus.y += (y - this.focus.y) * blend;
+    }
+
+    // Backs away quickly, so nobody runs off the screen, and closes in gently.
+    easeLimit(fit, dt) {
+        const loose = this.scale * 1.05;        // enough to be out of the way
+        if(fit === Infinity && this.limit >= this.scale){
+            this.limit = Infinity;
+            return;
+        }
+        const from = Math.min(this.limit, loose), to = Math.min(fit, loose);
+        this.limit = from + (to - from) * (1 - Math.exp(-dt * (to < from ? 6 : 1.5)));
+    }
+
+    // Game units to screen pixels, as it's drawn.
+    get zoom() {
+        return Math.min(this.scale, this.limit);
     }
 
     // Where the sea has got to, smoothed like the players.
@@ -201,8 +270,8 @@ class GameCanvas extends React.Component {
     }
 
     placeCamera() {
-        const width = this.width, height = this.height;
-        const distance = height / this.scale / (2 * Math.tan(THREE.MathUtils.degToRad(FOV / 2)));
+        const width = this.width, height = this.height, scale = this.zoom;
+        const distance = height / scale / (2 * Math.tan(THREE.MathUtils.degToRad(FOV / 2)));
         const { x, y } = this.focus;
         this.camera.position.set(x, -y + distance * Math.sin(PITCH), distance * Math.cos(PITCH));
         this.camera.lookAt(x, -y, 0);
@@ -212,9 +281,9 @@ class GameCanvas extends React.Component {
             this.camera.position.y += (Math.random() - 0.5) * shake;
         }
         this.camera.updateMatrixWorld();
-        const halfW = width / this.scale / 2, halfH = height / this.scale / 2;
+        const halfW = width / scale / 2, halfH = height / scale / 2;
         return {
-            x, y, width, height, scale: this.scale, camera: this.camera,
+            x, y, width, height, scale, camera: this.camera,
             left: x - halfW, right: x + halfW, top: y - halfH, bottom: y + halfH
         };
     }
@@ -236,7 +305,6 @@ class GameCanvas extends React.Component {
             level: this.serverState && this.serverState.level,
             waterY: this.trackWater(this.serverState && this.serverState.level, dt),
             timeLeft: this.timeLeft,
-            myName: this.myName,
             showGui: this.showGui,
             gameMode: this.gameMode,
             mobile: this.mobile
@@ -251,9 +319,9 @@ class GameCanvas extends React.Component {
 
     // ---- interface used by the game service and page ----
 
-    draw(state, name, lastWinner, showGui) {
+    draw(state, sessionId, showGui) {
         this.serverState = state;
-        this.myName = name;
+        this.sessionId = sessionId;
         this.showGui = showGui;
     }
 
@@ -292,8 +360,8 @@ class GameCanvas extends React.Component {
     }
 
     panBy(dx, dy) {
-        this.focus.x -= dx / this.scale;
-        this.focus.y -= dy / this.scale;
+        this.focus.x -= dx / this.zoom;
+        this.focus.y -= dy / this.zoom;
     }
 
     resetCamera() {

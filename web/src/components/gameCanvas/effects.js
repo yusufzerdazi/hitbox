@@ -118,9 +118,9 @@ class Effects {
     }
 
     rattle(amount, x, y, frame){
-        const me = frame.players.find(({ player }) => player.name === frame.myName);
-        const fromX = me ? me.x : frame.view.x, fromY = me ? me.y : frame.view.y;
-        const near = Math.max(0, 1 - Math.hypot(x - fromX, -y - fromY) / HEARING);
+        const mine = frame.players.filter(({ seat }) => seat >= 0);
+        const distance = Math.min(...(mine.length ? mine : [frame.view]).map(from => Math.hypot(x - from.x, -y - from.y)));
+        const near = Math.max(0, 1 - distance / HEARING);
         this.shake = Math.min(SHAKE_LIMIT, Math.max(this.shake, amount * near));
     }
 

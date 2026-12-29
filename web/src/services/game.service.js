@@ -19,6 +19,7 @@ import { Client } from "colyseus.js";
 import Utils from '../utils';
 
 const OW = [ow1, ow2, ow4, ow5];
+const PLAY_KEYS = [68, 39, 65, 37, 32, 87, 38, 83, 40];
 
 class GameService {
     constructor(){
@@ -129,6 +130,7 @@ class GameService {
         this.keyupListener = null;
         this.roomListeners = new Map();
         this.lastImpact = {};
+        this.keyboardUsed = -Infinity;
     }
         
 
@@ -197,7 +199,6 @@ class GameService {
 
         this.addRoomListener('winner', (winner) => {
             if (this.mounted){
-                this.lastWinner = winner;
                 if (this.hudRef.current) {
                     this.hudRef.current.updateLastWinner(winner);
                 }
@@ -266,6 +267,7 @@ class GameService {
         });
         // Add keyboard event listeners
         this.keydownListener = (e) => {
+            if (PLAY_KEYS.includes(e.keyCode)) this.keyboardUsed = performance.now();
             if (e.keyCode === 68 || e.keyCode === 39) {
                 if (!this.ePressed) {
                     const currentMillis = Utils.millis();
@@ -349,32 +351,50 @@ class GameService {
     }
 
     // There's no room until it has connected.
-    input(type, value) {
-        if (this.room) this.room.send(type, value);
+    // Guests, who are in the seats after 0, say which one it is.
+    input(type, value, seat = 0) {
+        if (this.room) this.room.send(type, seat ? { seat, value } : value);
     }
 
-    jump(enabled = true) {
-        this.input('space', enabled);
+    // Somebody else playing on this device. Only alongside whoever logged in.
+    addGuest(seat) {
+        if (!this.room || !this.room.state?.players?.has(this.room.sessionId)) return false;
+        this.room.send('addGuest', seat);
+        return true;
     }
 
-    boostRight(enabled = true) {
-        this.input('boostRight', enabled);
+    removeGuest(seat) {
+        if (this.room) this.room.send('removeGuest', seat);
     }
 
-    boostLeft(enabled = true) {
-        this.input('boostLeft', enabled);
+    // Called with every new connection, which has nobody playing on it yet.
+    onConnected(callback) {
+        this.connected = callback;
+        return this;
     }
 
-    moveRight(enabled = true) {
-        this.input('right', enabled);
+    jump(enabled = true, seat = 0) {
+        this.input('space', enabled, seat);
     }
 
-    moveLeft(enabled = true) {
-        this.input('left', enabled);
+    boostRight(enabled = true, seat = 0) {
+        this.input('boostRight', enabled, seat);
     }
 
-    crouch(enabled = true) {
-        this.input('down', enabled);
+    boostLeft(enabled = true, seat = 0) {
+        this.input('boostLeft', enabled, seat);
+    }
+
+    moveRight(enabled = true, seat = 0) {
+        this.input('right', enabled, seat);
+    }
+
+    moveLeft(enabled = true, seat = 0) {
+        this.input('left', enabled, seat);
+    }
+
+    crouch(enabled = true, seat = 0) {
+        this.input('down', enabled, seat);
     }
 
     addAi() {
@@ -417,22 +437,15 @@ class GameService {
         });
 
         this.addListeners();
+        if (this.connected) this.connected();
 
         this.room.onStateChange((newState) => {
             if (this.mounted && this.canvasRef.current) {
-                this.canvasRef.current.draw(newState, this.name, this.lastWinner, this.showGui);
+                this.canvasRef.current.draw(newState, this.room.sessionId, this.showGui);
                 this.updateRunning(newState.runningPlayers);
                 
                 if (this.hudRef.current) {
-                    this.hudRef.current.updateState(newState, this.name);
-                }
-
-                // Update HUD with current player data
-                if (this.hudRef.current && this.name) {
-                    const currentPlayer = Array.from(newState.players.values()).find(p => p.name === this.name);
-                    if (currentPlayer) {
-                        this.hudRef.current.updatePlayerStats(currentPlayer);
-                    }
+                    this.hudRef.current.updateState(newState, this.room.sessionId);
                 }
             }
         });

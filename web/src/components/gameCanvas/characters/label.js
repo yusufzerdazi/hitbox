@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { canvasTexture, makeCanvas } from './faces';
+import { SEAT_COLOURS } from '../../../constants/seats';
 
 const FONT = "'UnitBlock', 'Courier New', monospace";
 const RESOLUTION = 4;
@@ -25,7 +26,7 @@ const BAR_VERTEX = `
     }`;
 
 // Health with a pale "just lost" trail, and stamina underneath for the local
-// player: yellow when there's enough for a boost, grey when there isn't.
+// players: yellow when there's enough for a boost, grey when there isn't.
 const BAR_FRAGMENT = `
     varying vec2 vAt;
     uniform vec2 uSize;
@@ -87,10 +88,10 @@ class Label {
         this.trail = 1;
     }
 
-    write(text, mine){
-        if(this.text === text && this.mine === mine && this.styled === fontReady) return;
+    write(text, seat){
+        if(this.text === text && this.seat === seat && this.styled === fontReady) return;
         this.text = text;
-        this.mine = mine;
+        this.seat = seat;
         this.styled = fontReady;
         const ctx = this.canvas.getContext('2d');
         const font = `bold ${15 * RESOLUTION}px ${FONT}`;
@@ -110,19 +111,20 @@ class Label {
         ctx.lineWidth = 5 * RESOLUTION;
         ctx.strokeStyle = '#1c1c28';
         ctx.strokeText(text, width / 2, height / 2);
-        ctx.fillStyle = mine ? '#ffe04a' : '#ffffff';
+        ctx.fillStyle = SEAT_COLOURS[seat] || '#ffffff';
         ctx.fillText(text, width / 2, height / 2);
         this.texture.dispose();
         this.texture.needsUpdate = true;
         // Your own label always sits on top of the crowd.
-        this.name.renderOrder = this.bars.renderOrder = mine ? 1002 : 1000;
+        this.name.renderOrder = this.bars.renderOrder = seat >= 0 ? 1002 : 1000;
     }
 
-    update(x, y, player, mine, frame, fade = 1){
+    update(x, y, player, seat, frame, fade = 1){
         this.group.visible = frame.showGui && !!player.name;
         if(!this.group.visible) return;
         const { view, dt } = frame;
-        this.write(player.name, mine);
+        const mine = seat >= 0;
+        this.write(player.name, seat);
         // Constant pixels when zoomed out, growing gently when zoomed in.
         const pixel = this.pixel = THREE.MathUtils.clamp(0.7 + view.scale * 0.3, 0.8, 1.35) / view.scale;
         this.group.quaternion.copy(view.camera.quaternion);

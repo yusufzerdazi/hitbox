@@ -6,8 +6,9 @@ import Num from './Num';
 export const BOOST_COST = 60;
 const LOW_HEALTH = 30;
 
-// Health, stamina and a boost button that pops up when a boost is affordable.
-const Vitals = ({ health, stamina, canBoost, alive }) => {
+// Health, stamina and a boost button that pops up when a boost is affordable. With several
+// people on this device each has a name, in their colour, and less of everything else.
+const Vitals = ({ name, colour, health, stamina, canBoost, alive }) => {
     const [hits, setHits] = useState(0);
     const previous = useRef(health);
     useEffect(() => {
@@ -19,13 +20,14 @@ const Vitals = ({ health, stamina, canBoost, alive }) => {
 
     return (
         <>
-            {hits > 0 && <div key={`hit${hits}`} className={styles.vignette} />}
-            <div className={`${styles.vitals} ${low ? styles.low : ''}`}>
+            {hits > 0 && !name && <div key={`hit${hits}`} className={styles.vignette} />}
+            <div className={`${styles.vitals} ${low ? styles.low : ''} ${name && !alive ? styles.out : ''}`}>
                 <div className={`${styles.boost} ${canBoost && alive ? styles.boostReady : ''}`} role="img" aria-label={canBoost ? 'Boost ready' : 'Boost recharging'}>
                     <Bolt />
                 </div>
                 <div className={`hb-panel-ink ${styles.bars} ${hits > 0 ? (hits % 2 ? styles.struckOdd : styles.struckEven) : ''}`}>
-                    <div className={styles.bar} role="progressbar" aria-label="Health" aria-valuenow={health} aria-valuemin={0} aria-valuemax={100}>
+                    {name && <div className={styles.whose} style={{ color: colour }}>{name}</div>}
+                    <div className={`${styles.bar} ${styles.healthBar}`} role="progressbar" aria-label="Health" aria-valuenow={health} aria-valuemin={0} aria-valuemax={100}>
                         <Heart className={styles.barIcon} />
                         <span className={styles.barLabel}>Health</span>
                         <div className={styles.track}>

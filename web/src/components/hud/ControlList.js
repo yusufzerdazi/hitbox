@@ -17,7 +17,8 @@ export const CONTROLLER = [
     [['X'], 'Crouch / Pound / Slide', 'Hold on a slope'],
     [['RB', '/', 'RT'], 'Boost Right'],
     [['LB', '/', 'LT'], 'Boost Left'],
-    [['Right Analog'], 'Zoom Camera']
+    [['Right Analog'], 'Zoom Camera'],
+    [['Start'], 'Join / Leave', 'More controllers']
 ];
 
 export const TOUCH = [

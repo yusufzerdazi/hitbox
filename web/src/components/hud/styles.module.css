@@ -205,6 +205,10 @@
     animation: appear 200ms 800ms both;
 }
 
+.prompt {
+    animation-delay: 0ms;
+}
+
 .countdown {
     min-width: 124px;
     margin-top: 1vh;
@@ -408,10 +412,13 @@
 
 /* ---- health and stamina ---- */
 
-.vitals {
+.here {
     position: absolute;
     bottom: calc(var(--pad) + 6px);
     left: var(--pad);
+}
+
+.vitals {
     display: flex;
     align-items: flex-end;
     gap: 10px;
@@ -456,7 +463,7 @@
     font-size: 20px;
 }
 
-.bar:first-child .barIcon {
+.healthBar .barIcon {
     color: var(--red);
 }
 
@@ -556,6 +563,54 @@
     box-shadow: inset 0 0 110px 20px var(--red);
     opacity: 0;
     animation: hurt 450ms ease-out;
+}
+
+/* Several people on this device: a small card each, along the bottom. */
+.party {
+    right: var(--pad);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+}
+
+.party .boost,
+.party .barLabel {
+    display: none;
+}
+
+.party .bars {
+    gap: 5px;
+}
+
+.party .track {
+    width: 130px;
+    height: 18px;
+}
+
+.party .bar:last-child .track {
+    height: 12px;
+}
+
+.party .barIcon {
+    font-size: 16px;
+}
+
+.party .barValue {
+    font-size: 17px;
+}
+
+.whose {
+    max-width: 195px;
+    overflow: hidden;
+    font-size: 16px;
+    line-height: 1.1;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.out {
+    opacity: 0.5;
 }
 
 /* ---- joining ---- */
@@ -838,7 +893,7 @@
 }
 
 /* On phones the thumbs need both bottom corners. */
-.mobile .vitals {
+.mobile .here:not(.party) {
     left: 50%;
     transform: translateX(-50%);
 }

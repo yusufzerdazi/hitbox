@@ -16,13 +16,15 @@
 //   eval:<js>            evaluate in the page and print (no commas)
 //   pad:<button>:<ms>    hold a button on a pretend Xbox controller (see --pad)
 //   stick:<x>            push its left stick, -1 to 1, and leave it there
+//   pad2:<button>:<ms> stick2:<x>   the same on the second controller, and so on
+//   unplug:<n> plug:<n>  take the nth controller away, or put it back
 //   padinfo              print whether the page is still reading it, and how many messages
 //                        the page has sent since the last time
 //   click:<text>         click the first button whose text contains <text>
 //
 // Flags: --port (Chrome debugging port, use distinct ports for parallel runs),
 // --pad <slot> plugs in a pretend controller, with slot 0 to 3 (--padheld: A is already
-// held down when the page loads),
+// held down when the page loads), --pads <n> plugs in that many, from that slot on,
 // --size 1440x900, --spectate (don't log in), --url (default localhost:3000).
 import { spawn } from "child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
@@ -43,19 +45,21 @@ const PORT = parseInt(flag("port", "9340"), 10);
 const OUT = flag("out", join(tmpdir(), "hitbox-play"));
 const [WIDTH, HEIGHT] = flag("size", "1440x900").split("x").map(Number);
 const SPECTATE = args.includes("--spectate");
-const PAD = flag("pad");
+const PADS = parseInt(flag("pads", "1"), 10);
+const PAD = flag("pad", PADS > 1 ? "0" : null);
 // What the page sees instead of a real controller.
-const pretendPad = (slot: number, held: boolean) => `(() => {
+const pretendPads = (slot: number, count: number, held: boolean) => `(() => {
     const names = ["A","B","X","Y","LB","RB","LT","RT","Back","Start","LS","RS","Up","Down","Left","Right"];
-    const pad = { id: "Xbox pretend", index: ${slot}, connected: true, mapping: "standard", timestamp: 1, axes: [0, 0, 0, 0],
-        buttons: names.map((n, i) => ({ pressed: ${held} && i === 0, touched: false, value: ${held} && i === 0 ? 1 : 0 })) };
+    const make = index => ({ id: "Xbox pretend", index, connected: true, mapping: "standard", timestamp: 1, axes: [0, 0, 0, 0],
+        buttons: names.map((n, i) => ({ pressed: ${held} && i === 0, touched: false, value: ${held} && i === 0 ? 1 : 0 })) });
     const pads = [null, null, null, null];
-    pads[${slot}] = pad;
+    const all = Array.from({ length: ${count} }, (_, i) => pads[${slot} + i] = make(${slot} + i));
     // Something else that calls itself a controller, as some headsets and keyboards do.
     if(${slot}) pads[0] = { id: "Something else", index: 0, connected: true, mapping: "", timestamp: 1, axes: [0, 0], buttons: [] };
     window.testPad = { reads: 0, sent: 0,
-        press: (name, down) => { const b = pad.buttons[names.indexOf(name)]; b.pressed = down; b.value = down ? 1 : 0; pad.timestamp++; },
-        stick: x => { pad.axes[0] = x; pad.timestamp++; } };
+        press: (name, down, which = 0) => { const pad = all[which], b = pad.buttons[names.indexOf(name)]; b.pressed = down; b.value = down ? 1 : 0; pad.timestamp++; },
+        stick: (x, which = 0) => { const pad = all[which]; pad.axes[0] = x; pad.timestamp++; },
+        plug: (which, there) => { const pad = all[which]; pads[pad.index] = there ? pad : null; } };
     navigator.getGamepads = () => { testPad.reads++; return pads; };
     const send = WebSocket.prototype.send;
     WebSocket.prototype.send = function(...args){ testPad.sent++; return send.apply(this, args); };
@@ -173,7 +177,7 @@ async function main(){
         await send("Fetch.enable", { patterns: [{ urlPattern: "*playfabapi.com*" }] });
         await send("Emulation.setDeviceMetricsOverride", { width: WIDTH, height: HEIGHT, deviceScaleFactor: 1, mobile: false });
 
-        if(PAD !== null) await send("Page.addScriptToEvaluateOnNewDocument", { source: pretendPad(Number(PAD), args.includes("--padheld")) });
+        if(PAD !== null) await send("Page.addScriptToEvaluateOnNewDocument", { source: pretendPads(Number(PAD), PADS, args.includes("--padheld")) });
         const url = new URL(flag("url", "http://localhost:3000/"));
         if(flag("mode")) url.searchParams.set("gameMode", flag("mode"));
         if(flag("map")) url.searchParams.set("map", flag("map"));
@@ -194,12 +198,14 @@ async function main(){
             else if(op === "burst") for(let i = 0; i < Number(b); i++){ await shoot(`${a}-${i + 1}`); await sleep(Number(c)); }
             else if(op === "zoom") await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: WIDTH / 2, y: HEIGHT / 2, deltaX: 0, deltaY: Number(a) });
             else if(op === "eval") console.log("eval:", await evaluate(step.slice(5)));
-            else if(op === "pad"){
-                await evaluate(`testPad.press("${a}", true)`);
+            else if(/^pad\d?$/.test(op)){
+                const which = Number(op.slice(3) || 1) - 1;
+                await evaluate(`testPad.press("${a}", true, ${which})`);
                 await sleep(Number(b));
-                await evaluate(`testPad.press("${a}", false)`);
+                await evaluate(`testPad.press("${a}", false, ${which})`);
             }
-            else if(op === "stick") await evaluate(`testPad.stick(${Number(a)})`);
+            else if(/^stick\d?$/.test(op)) await evaluate(`testPad.stick(${Number(a)}, ${Number(op.slice(5) || 1) - 1})`);
+            else if(op === "plug" || op === "unplug") await evaluate(`testPad.plug(${Number(a) - 1}, ${op === "plug"})`);
             else if(op === "padinfo"){
                 await evaluate("testPad.reads = testPad.sent = 0");
                 await sleep(Number(a) || 500);

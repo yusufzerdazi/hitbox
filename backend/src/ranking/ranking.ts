@@ -14,7 +14,7 @@ class Ranking {
     }
 
     private calculateIndividualRank(endStatus: EndStatus, roomRef: Room<HitboxRoomState>){
-        if(!Ranking.anyAiPlayers(roomRef)){
+        if(!Ranking.isUnranked(roomRef)){
             var eloRatingChanges: any = {};
             PlayFabServer.UpdatePlayerStatistics({
                 Statistics: [
@@ -62,7 +62,7 @@ class Ranking {
     }
 
     private calculateTeamRank(endStatus: EndStatus, roomRef: Room<HitboxRoomState>){
-        if(!Ranking.anyAiPlayers(roomRef)){
+        if(!Ranking.isUnranked(roomRef)){
             var eloRatingChanges: any = {};
             endStatus.winners.forEach(w => {
                 endStatus.losers.forEach(l => {
@@ -110,14 +110,10 @@ class Ranking {
         roomRef.broadcast('winner', {name: endStatus.winningTeam + " team"});
     }
 
-    static anyAiPlayers(roomRef: Room<HitboxRoomState>){
-        var aiPlayers = false;
-        roomRef.state.players.forEach((p: any) => {
-            if(p.ai && !p.type){
-                aiPlayers = true;
-            }
-        })
-        return aiPlayers;
+    // Computers and guests have no rank to win or lose, and beating a guest who's put their
+    // controller down would be an easy way up.
+    static isUnranked(roomRef: Room<HitboxRoomState>){
+        return Array.from(roomRef.state.players.values()).some((p: any) => !p.type && (p.ai || p.guest));
     }
 }
 

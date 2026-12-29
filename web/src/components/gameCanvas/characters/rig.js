@@ -126,10 +126,10 @@ class Rig {
         this.squash.velocity += 2;
     }
 
-    update(player, x, y, frame){
+    // `seat` is theirs on this device, or -1.
+    update(player, x, y, seat, frame){
         const { dt } = frame;
         const time = frame.time + this.offset;
-        const mine = player.name === frame.myName;
         if(player.alive && this.deadFor > 0){
             this.deadFor = 0;
             this.reset();
@@ -138,11 +138,11 @@ class Rig {
         this.age += dt;
         this.dress(player, dt, time);
         const centre = x + PLAYER_WIDTH / 2;
-        if(!player.alive) this.drawGhost(player, centre, y, mine, frame, time);
-        else this.drawLiving(player, centre, y, mine, frame, time, dt);
+        if(!player.alive) this.drawGhost(player, centre, y, seat, frame, time);
+        else this.drawLiving(player, centre, y, seat, frame, time, dt);
     }
 
-    drawLiving(player, x, y, mine, frame, time, dt){
+    drawLiving(player, x, y, seat, frame, time, dt){
         const { ground } = this.shop;
         const vx = player.xVelocity || 0, vy = player.yVelocity || 0;
         const riding = !!player.attachedToPlayer;
@@ -261,7 +261,7 @@ class Rig {
         this.shop.addShadow(x, y, 70 * lerp(1, 1.4, clamp(flat, 0, 1)), 46);
         if(params.tired > 0.3) this.drawSweat(time);
         const top = bottom + BODY.height * sy + (player.it ? (frame.gameMode.title === "Time Bomb" ? 100 : 40) * haloSize(frame.view) - 6 : 8);
-        this.label.update(x, top, player, mine, frame);
+        this.label.update(x, top, player, seat, frame);
         this.top = top;
         this.x = x;
         this.head = bottom + BODY.height * sy;
@@ -365,7 +365,7 @@ class Rig {
     }
 
     // A pale box with crossed-out eyes that drifts and fades out of the way.
-    drawGhost(player, x, y, mine, frame, time){
+    drawGhost(player, x, y, seat, frame, time){
         this.deadFor += frame.dt;
         const fade = lerp(0.5, 0.2, smoothstep(this.deadFor, 0.6, 2.5));
         const drift = Math.sin(time * 1.6) * 4 + 16 * smoothstep(this.deadFor, 0, 1.5);
@@ -375,7 +375,7 @@ class Rig {
         this.body.scale.setScalar(0.85);
         this.hull.visible = this.trace.visible = false;
         this.body.castShadow = false;
-        this.label.update(x, -y + LEG_HEIGHT + BODY.height + drift, player, mine, frame,
+        this.label.update(x, -y + LEG_HEIGHT + BODY.height + drift, player, seat, frame,
             0.6 * (1 - smoothstep(this.deadFor, 1.5, 3)));
         this.x = x;
         this.top = this.head = this.body.position.y + 22;
