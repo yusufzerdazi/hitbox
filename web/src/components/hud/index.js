@@ -16,7 +16,7 @@ import Num from './Num';
 import SettingsMenu from './SettingsMenu';
 import TitleScreen from './TitleScreen';
 import Vitals, { BOOST_COST } from './Vitals';
-import { JOIN, SPLIT } from '../gamepad';
+import { JOIN, JOIN_KEYS } from '../gamepad';
 import { SEAT_COLOURS, seatOf } from '../../constants/seats';
 import { Countdown, ModeCard, Objective, Winner, POINTS_TO_WIN } from './RoundInfo';
 import { Face, Gear, RotatePhone } from './icons';
@@ -31,7 +31,7 @@ const MIN_NAME = 3;
 const MAX_NAME = 25;
 const CONTROLLER_HINTS = {
     [JOIN]: 'Press A to join in',
-    [SPLIT]: 'Press Start on the controller to play as someone else'
+    [JOIN_KEYS]: 'Press Space to join in'
 };
 
 // Where someone is in a race: the most gates come first, then the nearest to the next. With

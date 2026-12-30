@@ -105,6 +105,7 @@ class Game extends React.Component {
             .setHUD(this.hudRef)
             .setMounted(true)
             .onConnected(this.dismissGuests)
+            .onKeyboard(this.keyPressed, this.keyboardLeaves)
             .onToggleGui(this.props.toggleGui);
         
         this.gameService.spectate(this.state.room);
@@ -141,8 +142,16 @@ class Game extends React.Component {
         if (this.hudRef.current) this.hudRef.current.updateControllerHint(hint);
     }
 
-    keyboardUsed() {
-        return this.gameService.keyboardUsed;
+    keyPressed(isSpace) {
+        return this.gamepadRef.current ? this.gamepadRef.current.keyPressed(isSpace) : 0;
+    }
+
+    keyboardLeaves() {
+        if (this.gamepadRef.current) this.gamepadRef.current.keyboardLeaves();
+    }
+
+    keysReleased(seat) {
+        this.gameService.releaseKeys(seat);
     }
 
     button(seat, buttonName, down) {
@@ -221,7 +230,7 @@ class Game extends React.Component {
                     onJoin={this.guestJoins}
                     onLeave={this.guestLeaves}
                     onHint={this.controllerHint}
-                    keyboardUsed={this.keyboardUsed}
+                    onKeysReleased={this.keysReleased}
                 />
             </>
         );
@@ -235,7 +244,9 @@ class Game extends React.Component {
         this.guestJoins = this.guestJoins.bind(this);
         this.guestLeaves = this.guestLeaves.bind(this);
         this.controllerHint = this.controllerHint.bind(this);
-        this.keyboardUsed = this.keyboardUsed.bind(this);
+        this.keyPressed = this.keyPressed.bind(this);
+        this.keyboardLeaves = this.keyboardLeaves.bind(this);
+        this.keysReleased = this.keysReleased.bind(this);
     }
 }
 

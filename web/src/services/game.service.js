@@ -130,7 +130,7 @@ class GameService {
         this.keyupListener = null;
         this.roomListeners = new Map();
         this.lastImpact = {};
-        this.keyboardUsed = -Infinity;
+        this.keySeat = null;            // who the keyboard is playing as
     }
         
 
@@ -267,40 +267,49 @@ class GameService {
         });
         // Add keyboard event listeners
         this.keydownListener = (e) => {
-            if (PLAY_KEYS.includes(e.keyCode)) this.keyboardUsed = performance.now();
+            if (PLAY_KEYS.includes(e.keyCode)) {
+                this.keySeat = this.keyPressed(e.keyCode === 32 && !e.repeat);
+                if (this.keySeat === null) {
+                    if (e.keyCode === 32) e.preventDefault();
+                    return;
+                }
+            }
+            const seat = this.keySeat;
+            if (e.keyCode === 13 && !e.repeat) this.keyboardLeaves();
+
             if (e.keyCode === 68 || e.keyCode === 39) {
                 if (!this.ePressed) {
                     const currentMillis = Utils.millis();
                     if (currentMillis - this.eMillis < 500) {
-                        this.boostRight(true);
+                        this.boostRight(true, seat);
                     }
                     this.eMillis = currentMillis;
                 }
                 this.ePressed = true;
-                this.moveRight(true);
+                this.moveRight(true, seat);
             }
 
             if (e.keyCode === 65 || e.keyCode === 37) {
                 if (!this.aPressed) {
                     const currentMillis = Utils.millis();
                     if (currentMillis - this.aMillis < 500) {
-                        this.boostLeft(true);
+                        this.boostLeft(true, seat);
                     }
                     this.aMillis = currentMillis;
                 }
                 this.aPressed = true;
-                this.moveLeft(true);
+                this.moveLeft(true, seat);
             }
 
             if (e.keyCode === 32 || e.keyCode === 87 || e.keyCode === 38) {
                 if (e.keyCode === 32) {
                     e.preventDefault();
                 }
-                this.jump(true);
+                this.jump(true, seat);
             }
 
             if (e.keyCode === 83 || e.keyCode === 40) {
-                this.crouch(true);
+                this.crouch(true, seat);
             }
 
             if (e.keyCode === 72) {
@@ -317,27 +326,46 @@ class GameService {
         };
 
         this.keyupListener = (e) => {
+            const seat = this.keySeat;
+            if (seat === null) return;
             if (e.keyCode === 68 || e.keyCode === 39) {
                 this.ePressed = false;
-                this.moveRight(false);
+                this.moveRight(false, seat);
             }
 
             if (e.keyCode === 65 || e.keyCode === 37) {
                 this.aPressed = false;
-                this.moveLeft(false);
+                this.moveLeft(false, seat);
             }
 
             if (e.keyCode === 32 || e.keyCode === 87 || e.keyCode === 38) {
-                this.jump(false);
+                this.jump(false, seat);
             }
             
             if (e.keyCode === 83 || e.keyCode === 40) {
-                this.crouch(false);
+                this.crouch(false, seat);
             }
         };
 
         document.addEventListener("keydown", this.keydownListener);
         document.addEventListener("keyup", this.keyupListener);
+    }
+
+    // onPress(whether it's Space) gives who a key is for, or null for nobody.
+    onKeyboard(onPress, onLeave) {
+        this.keyPressed = onPress;
+        this.keyboardLeaves = onLeave;
+        return this;
+    }
+
+    // The keyboard no longer plays as whoever is in this seat.
+    releaseKeys(seat) {
+        this.ePressed = this.aPressed = false;
+        this.moveRight(false, seat);
+        this.moveLeft(false, seat);
+        this.jump(false, seat);
+        this.crouch(false, seat);
+        this.keySeat = null;
     }
 
     toggleGui(){

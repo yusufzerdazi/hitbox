@@ -8,27 +8,27 @@ const IN_USE = 0.5;             // how far a stick has to go to count as somebod
 const REPEAT = 300;             // milliseconds between reminders that the stick is held over
 const PATIENCE = 15000;         // how long someone's place is kept when their controller goes
 const HINT = 5000;              // how long after it's touched a controller is told what to press
+const IDLE = 10000;             // after this, whoever is playing alone has swapped keyboard and controller
 
 export const JOIN = 'join';
-export const SPLIT = 'split';
+export const JOIN_KEYS = 'joinKeys';
 
 const isDown = button => !!button && (button.pressed || button.value > IN_USE);
 // Some headsets and keyboards say they're controllers too.
 const isController = pad => !!pad && pad.connected !== false && pad.buttons.length >= 4 && pad.axes.length >= 2;
 const inUse = pad => pad.buttons.some(isDown) || pad.axes.slice(0, 2).some(value => Math.abs(value) > IN_USE);
 
-// Reads every controller, and works out who has which. The first to be used, whatever slot
-// it's in, plays as whoever logged in. Any other joins as a guest with A or Start, and Start
-// leaves again. Someone on the keyboard can share with the first controller, and then Start
-// makes that one a guest too.
+// Reads every controller, and works out who has which, and who has the keyboard. The first
+// of them all to be used plays as whoever logged in. Any other controller joins as a guest
+// with A or Start, and Start leaves again. The keyboard does with Space and Enter.
 //
 // onButton(seat, name, down) and onAxis(seat, name, value, previous), with up as positive.
-// onJoin(seat) says whether they can, onLeave(seat), onHint(JOIN, SPLIT or null), and
-// keyboardUsed() is when somebody last played with it.
+// onJoin(seat) says whether they can, onLeave(seat), onHint(JOIN, JOIN_KEYS or null), and
+// onKeysReleased(seat) when the keyboard stops playing as someone.
 class Gamepad extends React.Component {
-    pads = new Map();           // by slot
+    keyboard = { seat: null, held: {}, axes: {}, used: 0 };
+    pads = new Map([['keyboard', this.keyboard]]);      // the controllers are by slot
     hint = null;
-    split = false;              // the keyboard has whoever logged in to itself
 
     componentDidMount() {
         this.frame = window.requestAnimationFrame(this.poll);
@@ -44,10 +44,25 @@ class Gamepad extends React.Component {
         if (!navigator.getGamepads) return;
         const connected = Array.from(navigator.getGamepads()).filter(isController);
         this.pads.forEach((pad, slot) => {
-            if (!connected.some(({ index }) => index === slot)) this.miss(pad, slot, now);
+            if (pad !== this.keyboard && !connected.some(({ index }) => index === slot)) this.miss(pad, slot, now);
         });
         connected.forEach(source => this.read(source, now));
         this.showHint(now);
+    }
+
+    // Who a key that was pressed is for, or null if the keyboard isn't playing.
+    keyPressed(isSpace) {
+        const { keyboard } = this;
+        keyboard.used = performance.now();
+        if (keyboard.seat === null && !this.takeFirst(keyboard, keyboard.used)) {
+            if (isSpace) this.join(keyboard);
+            return null;                // the press that joins doesn't also jump
+        }
+        return keyboard.seat;
+    }
+
+    keyboardLeaves() {
+        if (this.keyboard.seat > 0) this.leave(this.keyboard);
     }
 
     // Guests who are no longer in the game, such as when it's been left.
@@ -81,16 +96,12 @@ class Gamepad extends React.Component {
         BUTTONS.forEach((name, i) => { pad.down[name] = isDown(source.buttons[i]); });
         const pressed = name => pad.down[name] && !before[name];
 
-        if (this.split && !Array.from(this.pads.values()).some(({ seat }) => seat > 0)) this.split = false;
-        if (pad.seat === null && inUse(source) && !this.inSeat(0) && !this.split) {
-            pad.seat = 0;
+        if (pad.seat === null && inUse(source) && this.takeFirst(pad, now)) {
             before = {};
         } else if (pad.seat > 0 && pressed('Start')) {
-            this.letGo(pad);
-            this.props.onLeave(pad.seat);
-            this.stand(pad);
+            this.leave(pad);
             return;
-        } else if (pad.seat === null ? pressed('A') || pressed('Start') : pad.seat === 0 && pressed('Start') && this.sharing(now)) {
+        } else if (pad.seat === null && (pressed('A') || pressed('Start'))) {
             if (this.join(pad)) return;
         }
         if (pad.seat === null) return;
@@ -119,9 +130,19 @@ class Gamepad extends React.Component {
         return Array.from(this.pads.values()).find(pad => pad.seat === seat);
     }
 
-    // Whether the keyboard and the first controller are both being played with.
-    sharing(now) {
-        return now - this.props.keyboardUsed() < HINT;
+    // Play as whoever logged in, if nothing else is. Someone on their own can also put down
+    // the keyboard and pick up a controller, or the other way round.
+    takeFirst(pad, now) {
+        const other = this.inSeat(0);
+        if (other) {
+            const swapping = pad === this.keyboard || other === this.keyboard;
+            const alone = !Array.from(this.pads.values()).some(({ seat }) => seat > 0);
+            if (!swapping || !alone || now - other.used < IDLE) return false;
+            this.letGo(other);
+            this.stand(other);
+        }
+        pad.seat = 0;
+        return true;
     }
 
     freeSeat() {
@@ -135,10 +156,14 @@ class Gamepad extends React.Component {
         const seat = lost ? lost[1].seat : this.freeSeat();
         if (!seat || !(lost || this.props.onJoin(seat))) return false;
         if (lost) this.pads.delete(lost[0]);
-        this.letGo(pad);
-        if (pad.seat === 0) this.split = true;
         pad.seat = seat;
         return true;
+    }
+
+    leave(pad) {
+        this.letGo(pad);
+        this.props.onLeave(pad.seat);
+        this.stand(pad);
     }
 
     stand(pad) {
@@ -150,6 +175,7 @@ class Gamepad extends React.Component {
 
     letGo(pad) {
         if (pad.seat === null) return;
+        if (pad === this.keyboard) this.props.onKeysReleased(pad.seat);
         Object.keys(pad.held).filter(name => pad.held[name]).forEach(name => this.props.onButton(pad.seat, name, false));
         Object.keys(pad.axes).filter(name => pad.axes[name]).forEach(name => this.props.onAxis(pad.seat, name, 0, pad.axes[name]));
         pad.held = {};
@@ -159,9 +185,8 @@ class Gamepad extends React.Component {
     showHint(now) {
         let hint = null;
         if (this.freeSeat()) this.pads.forEach(pad => {
-            if (!pad.used || now - pad.used > HINT || pad.missing) return;
-            if (pad.seat === null) hint = JOIN;
-            else if (pad.seat === 0 && !hint && this.sharing(now)) hint = SPLIT;
+            if (pad.seat !== null || !pad.used || now - pad.used > HINT || pad.missing) return;
+            hint = pad === this.keyboard ? JOIN_KEYS : JOIN;
         });
         if (hint === this.hint) return;
         this.hint = hint;

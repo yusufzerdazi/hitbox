@@ -10,7 +10,8 @@
 //   a:<ms> d:<ms> s:<ms> hold a key (left / right / crouch)
 //   a+ a- d+ d- s+ s-    press / release without waiting
 //   aa dd                double tap to boost
-//   jump                 tap space
+//   jump                 tap space (which also joins, when a controller is playing)
+//   enter                tap enter (the keyboard leaves again)
 //   zoom:<deltaY>        wheel (negative zooms in)
 //   burst:<name>:<n>:<ms>  n screenshots spaced ms apart
 //   eval:<js>            evaluate in the page and print (no commas)
@@ -71,6 +72,7 @@ const KEYS: { [k: string]: { windowsVirtualKeyCode: number, code: string, key: s
     d: { windowsVirtualKeyCode: 68, code: "KeyD", key: "d" },
     s: { windowsVirtualKeyCode: 83, code: "KeyS", key: "s" },
     jump: { windowsVirtualKeyCode: 32, code: "Space", key: " " },
+    enter: { windowsVirtualKeyCode: 13, code: "Enter", key: "Enter" },
 };
 
 function getJson(path: string): Promise<any> {
@@ -212,7 +214,7 @@ async function main(){
                 console.log("pad:", await evaluate("(testPad.reads ? 'being read' : 'NOT being read') + ' and ' + testPad.sent + ' messages sent'"));
             }
             else if(op === "click") console.log("click " + a + ":", await click(a));
-            else if(op === "jump") await tap("jump", 60);
+            else if(op === "jump" || op === "enter") await tap(op, 60);
             else if(op === "aa" || op === "dd"){ await tap(op[0]); await sleep(50); await tap(op[0], 120); }
             else if(/^[ads][+-]$/.test(op)) await key(op[1] === "+" ? "keyDown" : "keyUp", op[0]);
             else if(/^[ads]$/.test(op)) await tap(op, Number(a));

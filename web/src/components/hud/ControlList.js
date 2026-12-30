@@ -8,7 +8,8 @@ export const KEYBOARD = [
     [['D'], 'Move Right'],
     [['D', 'D'], 'Boost Right', 'Double tap'],
     [['S'], 'Crouch / Pound / Slide', 'Hold on a slope'],
-    [['Scroll Wheel'], 'Zoom Camera']
+    [['Scroll Wheel'], 'Zoom Camera'],
+    [['Space', '/', 'Enter'], 'Join / Leave', 'With controllers playing']
 ];
 
 export const CONTROLLER = [

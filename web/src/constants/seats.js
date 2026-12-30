@@ -1,5 +1,5 @@
-// Several people can play on one device. Whoever logged in is in seat 0, with the keyboard
-// or a controller, and the others each have a controller and a seat from 1 up.
+// Several people can play on one device, each with a controller or the keyboard. Whoever
+// logged in is in seat 0, and the others have the seats from 1 up.
 export const MAX_GUESTS = 4;    // the server's limit too
 
 // So that everyone can find themself: their name, the marker over it and their health. The
